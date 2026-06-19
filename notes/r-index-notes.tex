@@ -1,0 +1,385 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,decorations.pathreplacing,calc,fit}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{acol}{RGB}{200,40,40}
+\definecolor{gcol}{RGB}{30,140,60}
+\definecolor{bcol}{RGB}{40,80,200}
+\definecolor{graycol}{RGB}{170,170,170}
+
+\theoremstyle{plain}
+\newtheorem{lemma}{Lemma}
+\newtheorem{claim}{Claim}
+\newtheorem{theorem}{Theorem}
+\theoremstyle{definition}
+\newtheorem{example}{Example}
+
+\newcommand{\BWT}{\mathrm{BWT}}
+\newcommand{\SA}{\mathrm{SA}}
+\newcommand{\ISA}{\mathrm{ISA}}
+\newcommand{\LF}{\mathrm{LF}}
+\newcommand{\rank}{\mathrm{rank}}
+\newcommand{\select}{\mathrm{select}}
+\newcommand{\bigoh}{O}
+
+\title{\vspace{-2em}\textbf{Advanced Data Structures}\\[0.3em]
+The r-index: full-text search in run-length compressed space}
+\author{Scribe notes}
+\date{}
+
+\begin{document}
+\maketitle
+\vspace{-2.5em}
+\hrule
+\vspace{1.5em}
+
+\section{Why we need this}
+
+We want to answer pattern queries on a text $T$ of length $n$:
+\begin{itemize}[nosep]
+  \item $\textsf{count}(P)$: how many times does pattern $P$ occur in $T$?
+  \item $\textsf{locate}(P)$: at which positions does $P$ occur?
+\end{itemize}
+
+The suffix array solves both, but it stores $n$ integers, so it needs
+$\Theta(n \log n)$ bits. For a collection of one thousand human genomes that is
+several terabytes, which is impractical.
+
+The key observation is that such collections are \emph{highly repetitive}: the
+genomes differ from each other by less than one percent. The information that is
+actually new is tiny. We want an index whose size follows the amount of new
+information, not the raw length $n$. The r-index achieves exactly this. Its size
+is $\bigoh(r)$, where $r$ is the number of equal-letter runs in the
+Burrows-Wheeler transform of $T$, and for repetitive text $r \ll n$.
+
+Throughout these notes we use the running example $T = \texttt{banana}$, with an
+appended sentinel \texttt{\$} that is smaller than every other character.
+
+\section{Background: suffix array, F, L, and the BWT}
+
+Sort all suffixes of $T\$ = \texttt{banana\$}$ lexicographically. The suffix
+array $\SA$ stores the starting positions in sorted order. Reading the first
+character of each sorted suffix gives the column $F$. Reading the character that
+\emph{precedes} each sorted suffix (cyclically) gives the column $L$, which is
+the Burrows-Wheeler transform $\BWT$.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{cclcc}
+\toprule
+rank $i$ & $\SA[i]$ & sorted suffix & $F$ & $L=\BWT$\\
+\midrule
+0 & 6 & \texttt{\$}       & \texttt{\$} & \texttt{a}\\
+1 & 5 & \texttt{a\$}      & \texttt{a}  & \texttt{n}\\
+2 & 3 & \texttt{ana\$}    & \texttt{a}  & \texttt{n}\\
+3 & 1 & \texttt{anana\$}  & \texttt{a}  & \texttt{b}\\
+4 & 0 & \texttt{banana\$} & \texttt{b}  & \texttt{\$}\\
+5 & 4 & \texttt{na\$}     & \texttt{n}  & \texttt{a}\\
+6 & 2 & \texttt{nana\$}   & \texttt{n}  & \texttt{a}\\
+\bottomrule
+\end{tabular}
+\caption{Sorted suffixes of \texttt{banana\$}. Here $\BWT = \texttt{annb\$aa}$
+and $F=\texttt{\$aaabnn}$.}
+\label{tab:banana}
+\end{table}
+
+We also define the array $C$, where $C[c]$ is the number of characters in $T$
+strictly smaller than $c$. This is the starting offset of the block of $c$ in
+the $F$ column. For \texttt{banana\$}:
+\[
+C[\texttt{\$}]=0,\quad C[\texttt{a}]=1,\quad C[\texttt{b}]=4,\quad C[\texttt{n}]=5.
+\]
+
+\section{The LF mapping}
+
+The single most important operation is the LF mapping. It connects the two
+columns through the following fact.
+
+\begin{claim}[LF correspondence]
+The $k$-th occurrence of a character $c$ in $L$ corresponds to the $k$-th
+occurrence of $c$ in $F$.
+\end{claim}
+
+Intuition: both orderings of the occurrences of $c$ are sorted by the text that
+follows the $c$, so they appear in the same relative order. This gives a formula
+that maps a position $i$ in $L$ to its matching row in $F$:
+\[
+\boxed{\;\LF(i) = C[c] + \rank_c(L, i),\qquad c = L[i]\;}
+\]
+where $\rank_c(L,i)$ is the number of occurrences of $c$ in $L[0\,..\,i-1]$.
+The term $C[c]$ jumps to the start of the $c$ block in $F$, and the rank term
+selects which copy of $c$ inside that block.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+   cell/.style={draw, minimum size=6.5mm, font=\ttfamily, inner sep=0pt},
+   lab/.style={font=\small\itshape}]
+  % L column
+  \node[lab] at (0,0.7) {L = BWT};
+  \foreach \ch/\i in {a/0,n/1,n/2,b/3,{\$}/4,a/5,a/6}
+     \node[cell] (L\i) at (0,-0.7*\i) {\ch};
+  % F column
+  \node[lab] at (4,0.7) {F};
+  \foreach \ch/\i in {{\$}/0,a/1,a/2,a/3,b/4,n/5,n/6}
+     \node[cell] (F\i) at (4,-0.7*\i) {\ch};
+  % gray arrows (non-a)
+  \foreach \s/\t in {1/5,2/6,3/4,4/0}
+     \draw[-{Stealth[length=2mm]}, graycol] (L\s.east) -- (F\t.west);
+  % a arrows (highlighted)
+  \foreach \s/\t in {0/1,5/2,6/3}
+     \draw[-{Stealth[length=2mm]}, acol, thick] (L\s.east) -- (F\t.west);
+\end{tikzpicture}
+\caption{The LF mapping for \texttt{banana\$}. Red arrows show the three
+\texttt{a}'s: the first, second, and third \texttt{a} in $L$ (rows $0,5,6$) map
+to the first, second, and third \texttt{a} in $F$ (rows $1,2,3$). For example
+$\LF(5) = C[\texttt{a}] + \rank_{\texttt{a}}(L,5) = 1 + 1 = 2$.}
+\label{fig:lf}
+\end{figure}
+
+\section{Backward search and \textsf{count}}
+
+A pattern $P$ occurs in $T$ exactly at the consecutive rows whose sorted suffix
+starts with $P$. Those rows form an interval $[sp, ep]$ of the suffix array, so
+\[
+\textsf{count}(P) = ep - sp + 1.
+\]
+Backward search builds this interval one character at a time, reading $P$ from
+right to left, using only $C$ and $\rank$:
+\begin{align*}
+sp &\leftarrow C[c] + \rank_c(L, sp),\\
+ep &\leftarrow C[c] + \rank_c(L, ep+1) - 1.
+\end{align*}
+If at any point $sp > ep$, the pattern does not occur.
+
+\begin{example}[search \texttt{ana}]
+Start with $[sp,ep] = [0,6]$ and process \texttt{a}, \texttt{n}, \texttt{a}.
+
+\begin{center}
+\begin{tabular}{clcc}
+\toprule
+step & char $c$ & new $[sp,ep]$ & meaning\\
+\midrule
+1 & \texttt{a} & $[1,3]$ & suffixes starting with \texttt{a}\\
+2 & \texttt{n} & $[5,6]$ & suffixes starting with \texttt{na}\\
+3 & \texttt{a} & $[2,3]$ & suffixes starting with \texttt{ana}\\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The final interval is $[2,3]$, so $\textsf{count}(\texttt{ana}) = 3-2+1 = 2$.
+\end{example}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+   row/.style={font=\ttfamily, anchor=west},
+   rk/.style={font=\footnotesize, anchor=east}]
+  \foreach \r/\suf in {0/{\$},1/{a\$},2/{ana\$},3/{anana\$},4/{banana\$},5/{na\$},6/{nana\$}} {
+     \node[rk] at (-0.2,-0.55*\r) {\r};
+     \node[row] (s\r) at (0,-0.55*\r) {\suf};
+  }
+  % brace: a -> [1,3]  (fixed x so braces align to the rows, not ragged text)
+  \draw[decorate, decoration={brace, amplitude=5pt}, gcol, thick]
+     (3.2,-0.43) -- (3.2,-1.77) node[midway, right=6pt, gcol]{\small \texttt{a}};
+  % brace: na -> [5,6]
+  \draw[decorate, decoration={brace, amplitude=5pt}, bcol, thick]
+     (3.2,-2.63) -- (3.2,-3.42) node[midway, right=6pt, bcol]{\small \texttt{na}};
+  % brace: ana -> [2,3]  (offset right; overlaps the a-interval rows)
+  \draw[decorate, decoration={brace, amplitude=5pt}, acol, thick]
+     (4.3,-0.98) -- (4.3,-1.77) node[midway, right=6pt, acol]{\small \texttt{ana}};
+\end{tikzpicture}
+\caption{Backward search narrows the suffix-array interval. Each color is one
+step: \texttt{a} gives $[1,3]$, then \texttt{na} gives $[5,6]$, then \texttt{ana}
+gives $[2,3]$. The final interval has two rows, ranks $2$ and $3$, with
+$\SA[2]=3$ and $\SA[3]=1$: \texttt{ana} occurs at text positions $1$ and $3$.}
+\label{fig:backward}
+\end{figure}
+
+So far this is the classic FM-index. It needs $\rank$ over all $n$ characters of
+$L$, which costs $\Theta(n)$ space. The next step removes that cost.
+
+\section{Run-length BWT and the parameter \texorpdfstring{$r$}{r}}
+
+The BWT of repetitive text tends to group equal characters together, forming
+long runs. We store only the runs, not the individual characters.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[
+   cell/.style={draw, minimum size=6.5mm, font=\ttfamily, inner sep=0pt}]
+  \foreach \ch/\i in {a/0,n/1,n/2,b/3,{\$}/4,a/5,a/6}
+     \node[cell] (c\i) at (0.75*\i,0) {\ch};
+  % run braces
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, thick]
+     ($(c0.south west)+(0,-0.1)$) -- ($(c0.south east)+(0,-0.1)$);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, thick]
+     ($(c1.south west)+(0,-0.1)$) -- ($(c2.south east)+(0,-0.1)$);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, thick]
+     ($(c3.south west)+(0,-0.1)$) -- ($(c3.south east)+(0,-0.1)$);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, thick]
+     ($(c4.south west)+(0,-0.1)$) -- ($(c4.south east)+(0,-0.1)$);
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}, thick]
+     ($(c5.south west)+(0,-0.1)$) -- ($(c6.south east)+(0,-0.1)$);
+  \node[font=\small] at (0,-0.95) {a};
+  \node[font=\small] at (1.125,-0.95) {nn};
+  \node[font=\small] at (2.25,-0.95) {b};
+  \node[font=\small] at (3.0,-0.95) {\$};
+  \node[font=\small] at (4.125,-0.95) {aa};
+\end{tikzpicture}
+\caption{The BWT \texttt{annb\$aa} splits into $r = 5$ runs. For
+\texttt{banana} the text is short, so $r$ is close to $n$. For repetitive
+collections $r \ll n$, which is the regime where the r-index wins.}
+\label{fig:runs}
+\end{figure}
+
+We store each run as a head character and a length. Position information is
+recovered by prefix sums of the lengths.
+
+\paragraph{Rank in $\bigoh(r)$ space.}
+To compute $\rank_c(L,j)$ without the full BWT, we use the runs:
+\begin{enumerate}[nosep]
+  \item Find the run $k$ that contains position $j-1$ (binary search on run start
+        positions).
+  \item Add the lengths of all earlier runs whose head is $c$. We keep, per
+        character, the prefix sums of its runs' lengths, so this is one lookup
+        after a binary search over that character's run indices.
+  \item If run $k$ itself has head $c$, add the partial overlap inside it.
+\end{enumerate}
+This uses $\bigoh(r)$ words and runs in $\bigoh(\log r)$ time. (The original
+r-index uses a wavelet tree over the $r$ run heads, which is an equivalent
+$\bigoh(r)$ formulation.) Plugging this rank into backward search gives
+$\textsf{count}$ in $\bigoh(r)$ space.
+
+\section{Locate: the toehold and the function \texorpdfstring{$\phi$}{phi}}
+
+Backward search gives the interval $[sp,ep]$, but to report positions we need the
+values $\SA[sp], \ldots, \SA[ep]$, and we threw the full suffix array away. The
+r-index recovers them with two ideas, both $\bigoh(r)$.
+
+\subsection*{Idea 1: sample the suffix array at run boundaries (the toehold)}
+
+We store $\SA$ only at the first and last position of each run, which is $2r$
+values. The following lemma is what makes this enough.
+
+\begin{lemma}[toehold]
+During backward search we can maintain one known suffix-array value inside the
+current interval, namely $\SA[ep]$, using only the run-boundary samples.
+\end{lemma}
+
+The reason: when we extend the interval by a character $c$, the new bottom row is
+the LF image of the last position $j \le ep$ whose BWT character is $c$. If that
+position is $ep$ itself, then $\SA$ shifts by one and we already know it. Otherwise
+$j$ is the last position of a run (the characters after it up to $ep$ are not $c$),
+so $j$ is a sampled boundary and $\SA[j]$ is available. In both cases
+$\SA[\text{new } ep] = \SA[j] - 1 \pmod n$. We finish the search knowing one
+occurrence, the toehold.
+
+\subsection*{Idea 2: expand with $\phi$}
+
+Given one occurrence we obtain all the others with
+\[
+\phi(x) = \SA[\,\ISA[x]-1\,],
+\]
+which reads as: if text position $x$ is the suffix of rank $i$, return the text
+position of the suffix of rank $i-1$. Applying $\phi$ repeatedly from the toehold
+enumerates $\SA[ep], \SA[ep-1], \ldots, \SA[sp]$, one occurrence per step.
+
+\begin{lemma}[$\phi$ is piecewise linear]
+$\phi$ has slope one between breakpoints, and the breakpoints are exactly the $r$
+run boundaries. Hence $\phi$ is stored with $r$ samples plus a predecessor search:
+\[
+\phi(x) = \phi(s) + (x - s), \qquad s = \text{largest sample} \le x.
+\]
+\end{lemma}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[scale=0.9,
+   samp/.style={acol, fill=acol},
+   rec/.style={bcol, fill=bcol},
+   lim/.style={bcol, fill=white, thick}]
+  % light grid to anchor the reading of (x, phi(x))
+  \foreach \g in {1,2,3,4,5,6} {
+     \draw[graycol!40, very thin] (\g,0) -- (\g,6.7);
+     \draw[graycol!40, very thin] (0,\g) -- (6.7,\g);
+  }
+  % axes
+  \draw[-{Stealth[length=2mm]}] (-0.2,0) -- (7,0) node[right]{\small $x$};
+  \draw[-{Stealth[length=2mm]}] (0,-0.2) -- (0,7.1) node[above]{\small $\phi(x)$};
+  \foreach \v in {1,2,3,4,5,6} {
+     \draw (\v,0.08) -- (\v,-0.08) node[below, font=\scriptsize]{\v};
+     \draw (0.08,\v) -- (-0.08,\v) node[left, font=\scriptsize]{\v};
+  }
+  % four slope-one segments: one per run. Each runs from its stored sample
+  % to the next run boundary, where phi jumps. Every segment ends on a marker,
+  % so no line is left hanging.
+  \draw[bcol, thick] (0,1) -- (1,2);
+  \draw[bcol, thick] (1,3) -- (4,6);
+  \draw[bcol, thick] (4,0) -- (5,1);
+  \draw[bcol, thick] (5,6) -- (6,7);
+  % open circles: the jump limit (value approached but not taken)
+  \foreach \x/\y in {1/2,4/6,5/1,6/7}
+     \draw[lim] (\x,\y) circle (2.7pt);
+  % stored samples (what the index keeps)
+  \foreach \x/\y in {0/1,1/3,4/0,5/6}
+     \fill[samp] (\x,\y) circle (2.9pt);
+  % values recovered on the long segment by the slope-one rule
+  \foreach \x/\y in {2/4,3/5}
+     \fill[rec] (\x,\y) circle (2.5pt);
+  % legend
+  \fill[samp] (0.35,6.55) circle (2.7pt);
+  \node[anchor=west, font=\scriptsize] at (0.6,6.55) {stored sample};
+  \fill[rec] (0.35,6.0) circle (2.5pt);
+  \node[anchor=west, font=\scriptsize] at (0.6,6.0) {recovered value};
+  \draw[lim] (0.35,5.45) circle (2.7pt);
+  \node[anchor=west, font=\scriptsize] at (0.6,5.45) {jump (limit)};
+\end{tikzpicture}
+\caption{$\phi$ for \texttt{banana} (defined for $x \ne \SA[0] = 6$). Each
+slope-one segment is one run: it starts at a stored sample (red) and rises with
+slope one until the next run boundary, where $\phi$ jumps. The open circle marks
+that limit, a value never taken. Interior values such as $(2,4)$ and $(3,5)$ are
+recovered from the sample by adding the offset: $\phi(3) = \phi(1) + (3-1) = 3+2 =
+5 = \SA[1]$, since $3 = \SA[2]$. The index stores only the $r$ red samples.}
+\label{fig:phi}
+\end{figure}
+
+\begin{example}[locate \texttt{ana}]
+The interval is $[2,3]$ and the toehold is $\SA[3] = 1$. One application of $\phi$
+gives $\phi(1) = 3 = \SA[2]$. The occurrences are $\{1, 3\}$, which matches
+Figure~\ref{fig:backward}.
+\end{example}
+
+\section{Summary}
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lll}
+\toprule
+ & space & time\\
+\midrule
+suffix array        & $\Theta(n \log n)$ bits & $\bigoh(m \log n + occ)$\\
+FM-index            & $\Theta(n)$ words       & $\bigoh(m + occ)$\\
+r-index (these notes)& $\bigoh(r)$ words      & $\bigoh(m \log r + occ \log r)$\\
+\bottomrule
+\end{tabular}
+\caption{$n$ is the text length, $m$ the pattern length, $occ$ the number of
+occurrences, and $r$ the number of BWT runs. For repetitive text $r \ll n$.}
+\end{table}
+
+The r-index makes the cost follow $r$, the amount of new information, instead of
+$n$, the raw length. Our implementation answers each step in $\bigoh(\log r)$ via
+binary search. Removing the logarithmic factor is possible with the move
+structure of Nishimoto and Tabei, which represents LF and $\phi$ as balanced
+disjoint interval sequences and answers each step in $\bigoh(1)$ time with at most
+$2r$ pairs. That improvement, and its cache-efficiency benefit, is natural future
+work.
+
+\end{document}

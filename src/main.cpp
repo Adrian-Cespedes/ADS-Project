@@ -1,0 +1,325 @@
+#include "rindex/r_index.hpp"
+#include "rindex/rlbwt.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <fstream>
+#include <iomanip>
+#include <iostream>
+#include <random>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+std::string read_file(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) {
+        std::cerr << "error: cannot open '" << path << "'\n";
+        std::exit(1);
+    }
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    return ss.str();
+}
+
+// Naive O(n*m) occurrence count. Used as the ground truth to validate the
+// r-index count once it exists (Milestone 2).
+uint64_t naive_count(const std::string& text, const std::string& pattern) {
+    if (pattern.empty() || pattern.size() > text.size()) return 0;
+    uint64_t occ = 0;
+    std::string::size_type pos = text.find(pattern, 0);
+    while (pos != std::string::npos) {
+        ++occ;
+        pos = text.find(pattern, pos + 1);
+    }
+    return occ;
+}
+
+std::string human_bytes(double bytes) {
+    const char* units[] = {"B", "KB", "MB", "GB"};
+    int u = 0;
+    while (bytes >= 1024.0 && u < 3) { bytes /= 1024.0; ++u; }
+    std::ostringstream ss;
+    ss << std::fixed << std::setprecision(2) << bytes << " " << units[u];
+    return ss.str();
+}
+
+int cmd_info(const std::string& path) {
+    std::string text = read_file(path);
+    ri::RLBWT idx = ri::RLBWT::build(text);
+
+    double ratio_vs_sa  = static_cast<double>(idx.suffix_array_bytes()) /
+                          static_cast<double>(idx.rlbwt_bytes());
+    double runs_density = static_cast<double>(idx.n) /
+                          static_cast<double>(idx.r);
+
+    std::cout << "file            : " << path << "\n";
+    std::cout << "n (with sentinel): " << idx.n << "\n";
+    std::cout << "r (BWT runs)     : " << idx.r << "\n";
+    std::cout << "n / r            : " << std::fixed << std::setprecision(1)
+              << runs_density << "   (higher = more repetitive)\n";
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "suffix array     : " << human_bytes(idx.suffix_array_bytes()) << "\n";
+    std::cout << "plain BWT        : " << human_bytes(idx.plain_bwt_bytes()) << "\n";
+    std::cout << "r-index (RLBWT)  : " << human_bytes(idx.rlbwt_bytes()) << "\n";
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "r-index is " << std::fixed << std::setprecision(1)
+              << ratio_vs_sa << "x smaller than the suffix array\n";
+    return 0;
+}
+
+int cmd_count(const std::string& path, const std::string& pattern) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+    std::cout << idx.count(pattern) << "\n";
+    return 0;
+}
+
+// Naive list of all occurrence positions (0-indexed), sorted.
+std::vector<uint64_t> naive_locate(const std::string& text, const std::string& pattern) {
+    std::vector<uint64_t> pos;
+    if (pattern.empty() || pattern.size() > text.size()) return pos;
+    std::string::size_type p = text.find(pattern, 0);
+    while (p != std::string::npos) {
+        pos.push_back(static_cast<uint64_t>(p));
+        p = text.find(pattern, p + 1);
+    }
+    return pos;
+}
+
+// Stress test: compare the r-index count against the naive ground truth on
+// many random patterns (substrings that exist, plus random ones that usually
+// do not). This is both our correctness gate and a nice demo of trust.
+int cmd_verify(const std::string& path) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+
+    std::mt19937_64 rng(12345);
+    const int trials = 500;
+    int checked = 0, fails = 0;
+
+    auto check = [&](const std::string& pat) {
+        uint64_t a = idx.count(pat);
+        uint64_t b = naive_count(text, pat);
+        ++checked;
+        if (a != b) {
+            ++fails;
+            if (fails <= 10) {
+                std::cout << "MISMATCH  pattern=\"" << pat << "\"  rindex=" << a
+                          << "  naive=" << b << "\n";
+            }
+        }
+    };
+
+    // Patterns that exist: random substrings of the text.
+    std::uniform_int_distribution<size_t> len_dist(1, 20);
+    if (!text.empty()) {
+        for (int t = 0; t < trials; ++t) {
+            size_t len = std::min(len_dist(rng), text.size());
+            std::uniform_int_distribution<size_t> start_dist(0, text.size() - len);
+            check(text.substr(start_dist(rng), len));
+        }
+    }
+    // Patterns that usually do not exist: random ACGT strings.
+    const std::string alpha = "ACGT";
+    std::uniform_int_distribution<size_t> ch(0, alpha.size() - 1);
+    for (int t = 0; t < trials; ++t) {
+        size_t len = len_dist(rng);
+        std::string pat(len, ' ');
+        for (auto& c : pat) c = alpha[ch(rng)];
+        check(pat);
+    }
+
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "checked " << checked << " patterns, " << fails << " mismatches  ->  "
+              << (fails == 0 ? "PASS" : "FAIL") << "\n";
+    return fails == 0 ? 0 : 1;
+}
+
+int cmd_locate(const std::string& path, const std::string& pattern, int limit) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+    std::vector<uint64_t> pos = idx.locate(pattern);
+    std::sort(pos.begin(), pos.end());
+    std::cout << pos.size() << " occurrence(s)";
+    if (!pos.empty()) {
+        std::cout << ": ";
+        int shown = 0;
+        for (uint64_t p : pos) {
+            if (limit > 0 && shown >= limit) { std::cout << "..."; break; }
+            std::cout << p << " ";
+            ++shown;
+        }
+    }
+    std::cout << "\n";
+    return 0;
+}
+
+int cmd_verify_locate(const std::string& path) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+
+    std::mt19937_64 rng(999);
+    const int trials = 500;
+    int checked = 0, fails = 0;
+    std::uniform_int_distribution<size_t> len_dist(1, 20);
+
+    if (!text.empty()) {
+        for (int t = 0; t < trials; ++t) {
+            size_t len = std::min(len_dist(rng), text.size());
+            std::uniform_int_distribution<size_t> start_dist(0, text.size() - len);
+            std::string pat = text.substr(start_dist(rng), len);
+
+            std::vector<uint64_t> a = idx.locate(pat);
+            std::sort(a.begin(), a.end());
+            std::vector<uint64_t> b = naive_locate(text, pat);
+            ++checked;
+            if (a != b) {
+                ++fails;
+                if (fails <= 10)
+                    std::cout << "MISMATCH pattern=\"" << pat << "\" rindex="
+                              << a.size() << " naive=" << b.size() << "\n";
+            }
+        }
+    }
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "checked " << checked << " patterns, " << fails << " mismatches  ->  "
+              << (fails == 0 ? "PASS" : "FAIL") << "\n";
+    return fails == 0 ? 0 : 1;
+}
+
+// Benchmark: build the index once, then time count and locate over many
+// random queries. Emits a machine-readable CSV row (prefix "CSV:") plus a
+// human-readable block. Build time and query time are reported separately.
+int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
+    using clock = std::chrono::steady_clock;
+    auto now = [] { return clock::now(); };
+    auto ms = [](auto d) {
+        return std::chrono::duration<double, std::milli>(d).count();
+    };
+    auto us = [](auto d) {
+        return std::chrono::duration<double, std::micro>(d).count();
+    };
+
+    std::string text = read_file(path);
+
+    auto t0 = now();
+    ri::RIndex idx = ri::RIndex::build(text);
+    auto t1 = now();
+    double build_ms = ms(t1 - t0);
+
+    // Prepare query patterns: random substrings of the text (exist in it).
+    std::mt19937_64 rng(2024);
+    pat_len = std::min(pat_len, text.size());
+    std::vector<std::string> pats;
+    pats.reserve(num_queries);
+    if (!text.empty() && pat_len > 0) {
+        std::uniform_int_distribution<size_t> start_dist(0, text.size() - pat_len);
+        for (int q = 0; q < num_queries; ++q)
+            pats.push_back(text.substr(start_dist(rng), pat_len));
+    }
+
+    // Time count.
+    uint64_t sink = 0;
+    auto c0 = now();
+    for (auto& p : pats) sink += idx.count(p);
+    auto c1 = now();
+    double count_us = pats.empty() ? 0 : us(c1 - c0) / pats.size();
+
+    // Time locate.
+    uint64_t total_occ = 0;
+    auto l0 = now();
+    for (auto& p : pats) total_occ += idx.locate(p).size();
+    auto l1 = now();
+    double locate_us = pats.empty() ? 0 : us(l1 - l0) / pats.size();
+    double avg_occ = pats.empty() ? 0 : static_cast<double>(total_occ) / pats.size();
+
+    uint64_t n = idx.bwt.n;
+    uint64_t r = idx.bwt.r;
+    uint64_t sa_bytes = idx.bwt.suffix_array_bytes();
+    uint64_t rl_bytes = idx.bwt.rlbwt_bytes();
+
+    std::cout << std::fixed << std::setprecision(3);
+    std::cout << "file       : " << path << "\n";
+    std::cout << "n          : " << n << "\n";
+    std::cout << "r          : " << r << "\n";
+    std::cout << "n/r        : " << std::setprecision(1)
+              << static_cast<double>(n) / r << std::setprecision(3) << "\n";
+    std::cout << "build      : " << build_ms << " ms\n";
+    std::cout << "count      : " << count_us << " us/query (len=" << pat_len << ")\n";
+    std::cout << "locate     : " << locate_us << " us/query, avg " << avg_occ
+              << " occ\n";
+    std::cout << "SA bytes   : " << sa_bytes << "\n";
+    std::cout << "rindex by  : " << rl_bytes << "  (" << std::setprecision(1)
+              << static_cast<double>(sa_bytes) / rl_bytes << "x smaller)\n";
+    // CSV: n,r,build_ms,count_us,locate_us,avg_occ,sa_bytes,rlbwt_bytes
+    std::cout << std::setprecision(4);
+    std::cout << "CSV:" << n << "," << r << "," << build_ms << "," << count_us
+              << "," << locate_us << "," << avg_occ << "," << sa_bytes << ","
+              << rl_bytes << "\n";
+    // Print a checksum so the optimizer cannot dead-code-eliminate the timed
+    // count loop (its result must be observable).
+    std::cerr << "# chk=" << (sink ^ total_occ) << "\n";
+    return 0;
+}
+
+// Machine-readable trace of a query, consumed by the live demo (Streamlit).
+int cmd_trace(const std::string& path, const std::string& pattern) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+
+    std::cout << "N " << idx.bwt.n << "\n";
+    std::cout << "R " << idx.bwt.r << "\n";
+    auto steps = idx.count_trace(pattern);
+    for (size_t k = 0; k < steps.size(); ++k) {
+        const auto& s = steps[k];
+        // step index, character, sp, ep, empty flag
+        std::cout << "STEP " << k << " " << static_cast<char>(s.c) << " "
+                  << s.sp << " " << s.ep << " " << (s.empty ? 1 : 0) << "\n";
+    }
+    std::vector<uint64_t> occ = idx.locate(pattern);
+    std::sort(occ.begin(), occ.end());
+    std::cout << "RESULT " << occ.size() << "\n";
+    std::cout << "OCC";
+    for (uint64_t p : occ) std::cout << " " << p;
+    std::cout << "\n";
+    return 0;
+}
+
+void usage() {
+    std::cerr << "usage:\n"
+              << "  rindex info          <file>\n"
+              << "  rindex count         <file> <pattern>\n"
+              << "  rindex locate        <file> <pattern>\n"
+              << "  rindex verify        <file>\n"
+              << "  rindex verify-locate <file>\n"
+              << "  rindex bench         <file> [pat_len] [num_queries]\n";
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 3) { usage(); return 1; }
+    std::string cmd = argv[1];
+    if (cmd == "info") {
+        return cmd_info(argv[2]);
+    } else if (cmd == "count" && argc >= 4) {
+        return cmd_count(argv[2], argv[3]);
+    } else if (cmd == "locate" && argc >= 4) {
+        return cmd_locate(argv[2], argv[3], 20);
+    } else if (cmd == "verify") {
+        return cmd_verify(argv[2]);
+    } else if (cmd == "verify-locate") {
+        return cmd_verify_locate(argv[2]);
+    } else if (cmd == "bench") {
+        size_t pat_len = (argc >= 4) ? std::stoul(argv[3]) : 32;
+        int nq = (argc >= 5) ? std::stoi(argv[4]) : 1000;
+        return cmd_bench(argv[2], pat_len, nq);
+    } else if (cmd == "trace" && argc >= 4) {
+        return cmd_trace(argv[2], argv[3]);
+    }
+    usage();
+    return 1;
+}

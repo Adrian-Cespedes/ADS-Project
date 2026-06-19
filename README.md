@@ -1,0 +1,130 @@
+# r-index: pattern search in compressed space for repetitive collections
+
+Final project — Advanced Data Structures.
+
+An implementation of the **r-index**, a run-length compressed FM-index that
+searches a text in space proportional to the number of BWT runs `r` instead of
+the text length `n`. For highly repetitive collections (many near-identical
+documents or genomes) `r << n`, so the index is orders of magnitude smaller
+than a classic suffix array while still answering `count` and `locate` queries.
+
+## The idea
+
+```
+Suffix Array  →  BWT / FM-index  →  r-index (run-length BWT, O(r) space)
+```
+
+The BWT of repetitive text collapses into a few long equal-letter runs. We
+store only those `r` runs, not all `n` characters.
+
+## Build
+
+SDSL (xxsds header-only fork) is used only for suffix-array construction and
+rank/select primitives; the r-index logic is implemented in `include/rindex/`.
+Fetch it once into `vendor/`:
+
+```sh
+git clone --depth 1 https://github.com/xxsds/sdsl-lite vendor/sdsl-lite
+```
+
+Then build:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+```
+
+## Usage
+
+```sh
+# Generate a repetitive corpus (DNA-like): 200 copies, 1% mutations
+python3 scripts/gen_data.py data/corpus.txt 5000 200 0.01
+
+# Headline space numbers: n, r, and r-index vs suffix array
+./build/rindex info data/corpus.txt
+
+# Count occurrences (r-index backward search)
+./build/rindex count data/corpus.txt "ACGTACGT"
+
+# Locate all occurrence positions (0-indexed)
+./build/rindex locate data/corpus.txt "ACGTACGT"
+
+# Stress-test correctness against a naive baseline
+./build/rindex verify        data/corpus.txt   # count
+./build/rindex verify-locate data/corpus.txt   # locate (full position sets)
+
+# Benchmark (build once, time count/locate separately)
+./build/rindex bench data/corpus.txt 32 1000
+
+# Full genome-scale benchmark suite + plots (needs numpy + matplotlib)
+python scripts/bench.py        # writes bench/*.csv and bench/*.png
+```
+
+## Live demo
+
+Interactive Streamlit app driven by the real C++ engine (via the `trace`
+command). Three tabs: space explosion, backward search step by step, and a
+query at scale.
+
+```sh
+PY=~/miniforge3/envs/artificio/bin
+$PY/python scripts/gen_space_demo.py          # precompute slider data (once)
+$PY/streamlit run scripts/demo_app.py         # launch the app
+```
+
+Safety net for the talk: pre-rendered animations (no server needed).
+
+```sh
+$PY/python scripts/gen_gifs.py                # writes bench/*.gif
+```
+
+## Benchmark results (genome-scale simulation)
+
+DNA-like haplotypes (length-100kb reference + per-base SNPs). Suffix array
+costs 8 bytes/entry; the r-index stores O(r).
+
+**Scaling at a realistic 0.1% SNP rate** — grow the corpus (more haplotypes):
+
+| n (bases) | r (runs) | suffix array | r-index | smaller | count | locate |
+|-----------|----------|--------------|---------|---------|-------|--------|
+| 1M  |  80,896 |   7.6 MB | 0.46 MB |  17x | 15 us | 22 us |
+| 10M | 138,548 |  76.3 MB | 0.79 MB |  97x | 11 us | 31 us |
+| 50M | 401,272 | 381.5 MB | 2.30 MB | 166x | 15 us | 145 us |
+
+The suffix array grows linearly with `n`; the r-index barely moves (50x more
+text -> 5x more index). `count` time is essentially flat. `locate` grows with
+the number of occurrences (more haplotypes -> more matches per pattern).
+
+**Divergence at n = 10M** — fix the corpus, vary the mutation rate:
+
+| divergence | r (runs) | n/r | r-index | (SA constant) |
+|------------|----------|-----|---------|---------------|
+| 0.01% |  81,075 | 123 | 0.46 MB | 76.3 MB |
+| 0.1%  | 138,548 |  72 | 0.79 MB | 76.3 MB |
+| 1%    | 694,635 |  14 | 3.97 MB | 76.3 MB |
+
+The r-index cost tracks the data's *repetitiveness* (`r`), not its length.
+
+See `bench/A_space_vs_n.png` and `bench/B_space_vs_divergence.png`.
+
+## Roadmap
+
+- [x] **M1 — RLBWT + space measurement.** Build the BWT, run-length encode it,
+      report `n`, `r`, and compression vs a suffix array.
+- [x] **M2 — count.** LF-mapping over the RLBWT + backward search, in O(r)
+      space. Validated against a naive baseline (`rindex verify`).
+- [x] **M3 — locate.** Suffix-array sampling at run boundaries (the "toehold")
+      + the `phi` function to enumerate every occurrence, in O(r) space.
+      Validated against a naive baseline (`rindex verify-locate`).
+- [ ] (later) Nishimoto–Tabei move structure for O(1) LF (cache-efficient).
+- [ ] (later) Serialize the index to disk (build once, query many times).
+
+## Layout
+
+```
+include/rindex/   r-index data structures (the project's own work)
+src/main.cpp      CLI: info / count / locate / verify / bench
+scripts/          test-data generator + benchmark driver
+bench/            benchmark results (CSV) and plots (PNG/SVG)
+vendor/sdsl-lite  header-only SDSL dependency
+```

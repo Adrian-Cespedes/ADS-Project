@@ -1,0 +1,33 @@
+# Build artifacts
+/build/
+
+# Vendored dependency (header-only SDSL); fetch with the clone in the README
+/vendor/
+
+# Generated corpora and experiment data (reproducible via scripts/)
+/data/
+
+# Downloaded papers (not redistributable)
+/papers/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# LaTeX auxiliary files
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+
+# OS / editor
+.DS_Store
+*.swp
+
+# Tooling internals
+/.atl/
