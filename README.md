@@ -17,6 +17,27 @@ Suffix Array  →  BWT / FM-index  →  r-index (run-length BWT, O(r) space)
 The BWT of repetitive text collapses into a few long equal-letter runs. We
 store only those `r` runs, not all `n` characters.
 
+## Quick start
+
+Clone the dependency, build, generate a corpus, and query:
+
+```sh
+# 1. Fetch the header-only SDSL dependency
+git clone --depth 1 https://github.com/xxsds/sdsl-lite vendor/sdsl-lite
+
+# 2. Build (Release)
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+
+# 3. Generate a repetitive DNA corpus (200 copies x 5000 bases, 1% mutations)
+python3 scripts/gen_data.py data/corpus.txt 5000 200 0.01
+
+# 4. See the space win, then query
+./build/rindex info   data/corpus.txt
+./build/rindex count  data/corpus.txt "ACGTACGT"
+./build/rindex locate data/corpus.txt "ACGTACGT"
+```
+
 ## Build
 
 SDSL (xxsds header-only fork) is used only for suffix-array construction and
