@@ -288,6 +288,114 @@ int cmd_trace(const std::string& path, const std::string& pattern) {
     return 0;
 }
 
+// --- Classic suffix-array baseline (the structure we compare against) -------
+// The suffix array is sorted, so count is two binary searches over the m-length
+// prefix, and locate is just the matching range. It answers fast but stores n
+// integers (8 bytes each), which is the whole point of the comparison.
+uint64_t sa_lower(const std::string& text, const std::vector<uint64_t>& sa,
+                  const std::string& pat) {
+    uint64_t lo = 0, hi = sa.size();
+    while (lo < hi) {
+        uint64_t mid = lo + (hi - lo) / 2;
+        if (text.compare(sa[mid], pat.size(), pat) < 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+uint64_t sa_upper(const std::string& text, const std::vector<uint64_t>& sa,
+                  const std::string& pat) {
+    uint64_t lo = 0, hi = sa.size();
+    while (lo < hi) {
+        uint64_t mid = lo + (hi - lo) / 2;
+        if (text.compare(sa[mid], pat.size(), pat) <= 0) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+// Persistent query server for the live demo. Builds the r-index and the suffix
+// array ONCE, then answers patterns read line by line from stdin, so changing
+// the query does not rebuild anything. Each response ends with a line "END".
+int cmd_serve(const std::string& path) {
+    using clock = std::chrono::steady_clock;
+    auto us = [](auto d) {
+        return std::chrono::duration<double, std::micro>(d).count();
+    };
+
+    std::string text = read_file(path);
+    std::vector<uint64_t> sa;
+    ri::RIndex idx = ri::RIndex::build(text, &sa);
+
+    std::cout << "N " << idx.bwt.n << "\n";
+    std::cout << "CHARS " << text.size() << "\n";
+    std::cout << "R " << idx.bwt.r << "\n";
+    std::cout << "SA_BYTES " << idx.bwt.suffix_array_bytes() << "\n";
+    std::cout << "RINDEX_BYTES " << idx.bwt.rlbwt_bytes() << "\n";
+    std::cout << "READY" << std::endl;
+
+    std::cout << std::fixed << std::setprecision(3);
+    std::string pat;
+    while (std::getline(std::cin, pat)) {
+        if (pat == "__QUIT__") break;
+
+        double ri_count_us = 0, sa_count_us = 0, ri_locate_us = 0, sa_locate_us = 0;
+        uint64_t total = 0;
+        std::vector<uint64_t> occ;
+
+        if (!pat.empty()) {
+            // A compiler barrier so the optimizer cannot hoist the repeated
+            // (pure) query out of the timing loop and report a fake 0.
+            auto barrier = [](uint64_t v) { asm volatile("" : : "r"(v) : "memory"); };
+
+            const int REP = 200;
+            // r-index count
+            uint64_t sink = 0;
+            auto a0 = clock::now();
+            for (int i = 0; i < REP; ++i) { sink += idx.count(pat); barrier(sink); }
+            ri_count_us = us(clock::now() - a0) / REP;
+            // suffix-array count (two binary searches)
+            uint64_t sink2 = 0;
+            auto b0 = clock::now();
+            for (int i = 0; i < REP; ++i) {
+                sink2 += sa_upper(text, sa, pat) - sa_lower(text, sa, pat);
+                barrier(sink2);
+            }
+            sa_count_us = us(clock::now() - b0) / REP;
+
+            uint64_t lo = sa_lower(text, sa, pat), hi = sa_upper(text, sa, pat);
+            total = hi - lo;
+
+            const int LREP = 20;
+            // r-index locate
+            auto c0 = clock::now();
+            for (int i = 0; i < LREP; ++i) occ = idx.locate(pat);
+            ri_locate_us = us(clock::now() - c0) / LREP;
+            // suffix-array locate (copy the matching range)
+            std::vector<uint64_t> occ_sa;
+            auto d0 = clock::now();
+            for (int i = 0; i < LREP; ++i)
+                occ_sa.assign(sa.begin() + lo, sa.begin() + hi);
+            sa_locate_us = us(clock::now() - d0) / LREP;
+
+            std::sort(occ.begin(), occ.end());
+            (void)sink; (void)sink2;
+        }
+
+        std::cout << "QN " << total << "\n";
+        std::cout << "RI_COUNT_US " << ri_count_us << "\n";
+        std::cout << "RI_LOCATE_US " << ri_locate_us << "\n";
+        std::cout << "SA_COUNT_US " << sa_count_us << "\n";
+        std::cout << "SA_LOCATE_US " << sa_locate_us << "\n";
+        const uint64_t CAP = 200000;  // enough for a histogram; avoids huge prints
+        uint64_t shown = std::min<uint64_t>(occ.size(), CAP);
+        std::cout << "OCC";
+        for (uint64_t i = 0; i < shown; ++i) std::cout << " " << occ[i];
+        std::cout << "\n";
+        std::cout << "END" << std::endl;
+    }
+    return 0;
+}
+
 void usage() {
     std::cerr << "usage:\n"
               << "  rindex info          <file>\n"
@@ -295,7 +403,8 @@ void usage() {
               << "  rindex locate        <file> <pattern>\n"
               << "  rindex verify        <file>\n"
               << "  rindex verify-locate <file>\n"
-              << "  rindex bench         <file> [pat_len] [num_queries]\n";
+              << "  rindex bench         <file> [pat_len] [num_queries]\n"
+              << "  rindex serve         <file>   (persistent stdin query loop)\n";
 }
 
 }  // namespace
@@ -319,6 +428,8 @@ int main(int argc, char** argv) {
         return cmd_bench(argv[2], pat_len, nq);
     } else if (cmd == "trace" && argc >= 4) {
         return cmd_trace(argv[2], argv[3]);
+    } else if (cmd == "serve") {
+        return cmd_serve(argv[2]);
     }
     usage();
     return 1;

@@ -37,14 +37,19 @@ struct RIndex {
     std::vector<uint64_t> phi_x;
     std::vector<uint64_t> phi_val;
 
-    static RIndex build(const std::string& text) {
+    // Build the r-index. If out_sa is non-null, the full suffix array is also
+    // written there (extracted from the same csa, no extra construction). This
+    // lets callers run a classic suffix-array baseline side by side.
+    static RIndex build(const std::string& text,
+                        std::vector<uint64_t>* out_sa = nullptr) {
         RIndex idx;
         sdsl::csa_wt<> csa;
         sdsl::construct_im(csa, text.c_str(), 1);
 
         const uint64_t n = csa.size();
         idx.bwt.n = n;
-        if (n == 0) { idx.bwt.r = 0; return idx; }
+        if (n == 0) { idx.bwt.r = 0; if (out_sa) out_sa->clear(); return idx; }
+        if (out_sa) out_sa->resize(n);
 
         // --- Pass 1: run-length encode the BWT and sample SA at run boundaries.
         std::vector<uint64_t> rstart;
@@ -53,6 +58,7 @@ struct RIndex {
         uint64_t rbegin = 0;
         uint64_t sa_first_of_run = csa[0];
         uint64_t sa_prev = csa[0];  // SA value at the previous position (run end candidate)
+        if (out_sa) (*out_sa)[0] = sa_prev;
 
         auto close_run = [&](uint64_t head, uint64_t length, uint64_t start,
                              uint64_t sa_f, uint64_t sa_l) {
@@ -66,6 +72,7 @@ struct RIndex {
         for (uint64_t i = 1; i < n; ++i) {
             uint8_t c    = csa.bwt[i];
             uint64_t sa_i = csa[i];
+            if (out_sa) (*out_sa)[i] = sa_i;
             if (c == prev) {
                 ++len;
             } else {
