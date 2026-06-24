@@ -83,21 +83,48 @@ python scripts/bench.py        # writes bench/*.csv and bench/*.png
 
 ## Live demo
 
-Interactive Streamlit app driven by the real C++ engine (via the `trace`
-command). Three tabs: space explosion, backward search step by step, and a
-query at scale.
+Interactive Streamlit app driven by the real C++ engine. Three tabs: space
+explosion, backward search step by step, and a query at scale that pits the
+r-index against a classic suffix array live (same answers, very different
+space). Tab 3 builds both structures once via the `serve` command and keeps
+them in memory, so changing the pattern reruns the query without rebuilding.
 
 ```sh
 PY=~/miniforge3/envs/artificio/bin
 $PY/python scripts/gen_space_demo.py          # precompute slider data (once)
+python3 scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001  # tab 3 corpus (3 MB)
 $PY/streamlit run scripts/demo_app.py         # launch the app
 ```
+
+Tab 3 defaults to `data/demo_corpus.txt` (3 MB) so a query returns in a few
+seconds. Point it at a larger file (for example a 20 MB `data/corpus.txt`) to
+show the same query at full scale.
 
 Safety net for the talk: pre-rendered animations (no server needed).
 
 ```sh
 $PY/python scripts/gen_gifs.py                # writes bench/*.gif
 ```
+
+## How it works
+
+The Burrows-Wheeler transform (BWT) of repetitive text groups equal characters
+into a few long runs. The r-index stores only those `r` runs plus a handful of
+samples, never the `n` characters, and still answers both queries:
+
+- **count** uses *backward search*: read the pattern right to left, and at each
+  step shrink an interval `[sp, ep]` of the sorted suffixes with the LF mapping
+  `LF(i) = C[c] + rank_c(L, i)`. `rank` is computed over the runs, so it costs
+  `O(log r)` instead of `O(n)`. The answer is `ep - sp + 1`.
+- **locate** needs the suffix-array values of that interval, which were thrown
+  away. The r-index keeps SA samples at the `2r` run boundaries to carry one
+  known position (the *toehold*) through backward search, then recovers the rest
+  with the function `phi(x) = SA[ISA[x] - 1]`. `phi` is piecewise linear with
+  breakpoints only at run boundaries, so `r` samples plus a predecessor search
+  reconstruct every occurrence.
+
+Both queries therefore run in space proportional to `r`, not `n`. Full
+derivations and worked examples are in `notes/r-index-notes.pdf`.
 
 ## Benchmark results (genome-scale simulation)
 

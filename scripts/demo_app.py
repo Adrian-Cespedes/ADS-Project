@@ -6,7 +6,8 @@ Run with:
 Three tabs:
   1. Space explosion  -- the thesis: index size vs number of genomes.
   2. How it works     -- animate backward search and highlight occurrences.
-  3. At scale         -- count/locate on a large corpus, with timing.
+  3. At scale         -- r-index vs suffix array on a large corpus, kept in
+                         memory (the `serve` command) so queries do not rebuild.
 """
 import csv
 import os
@@ -57,6 +58,14 @@ def run_trace(path: str, pattern: str) -> dict:
     return res
 
 
+def human_bytes(b: float) -> str:
+    for unit in ("B", "KB", "MB", "GB"):
+        if b < 1024:
+            return f"{b:.1f} {unit}"
+        b /= 1024
+    return f"{b:.1f} TB"
+
+
 def sorted_suffixes(text: str):
     """Reproduce the C++ suffix order (sentinel byte 0 sorts first)."""
     t = text + "\x00"
@@ -75,6 +84,61 @@ def load_space():
         for r in csv.DictReader(f):
             rows.append({k: int(v) for k, v in r.items()})
     return rows
+
+
+class IndexServer:
+    """Persistent r-index + suffix-array process for a single corpus.
+
+    The C++ `serve` command builds both structures once and then answers
+    patterns line by line over stdin, so changing the query never rebuilds.
+    """
+
+    def __init__(self, corpus_path: str):
+        self.proc = subprocess.Popen(
+            [RINDEX, "serve", corpus_path],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            text=True, bufsize=1)
+        self.meta = {}
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("serve process died while building the index")
+            line = line.strip()
+            if line == "READY":
+                break
+            parts = line.split()
+            if len(parts) == 2:
+                self.meta[parts[0]] = int(parts[1])
+
+    def query(self, pattern: str) -> dict:
+        self.proc.stdin.write(pattern.replace("\n", "") + "\n")
+        self.proc.stdin.flush()
+        res = {"count": 0, "ri_count_us": 0.0, "ri_locate_us": 0.0,
+               "sa_count_us": 0.0, "sa_locate_us": 0.0, "occ": []}
+        keymap = {"QN": "count", "RI_COUNT_US": "ri_count_us",
+                  "RI_LOCATE_US": "ri_locate_us", "SA_COUNT_US": "sa_count_us",
+                  "SA_LOCATE_US": "sa_locate_us"}
+        while True:
+            line = self.proc.stdout.readline()
+            if not line:
+                raise RuntimeError("serve process died during the query")
+            line = line.rstrip("\n")
+            if line == "END":
+                break
+            p = line.split()
+            if not p:
+                continue
+            if p[0] == "OCC":
+                res["occ"] = [int(x) for x in p[1:]]
+            elif p[0] in keymap:
+                res[keymap[p[0]]] = float(p[1]) if p[0] != "QN" else int(p[1])
+        return res
+
+
+@st.cache_resource(show_spinner=False)
+def get_server(corpus_path: str, mtime: float) -> IndexServer:
+    # mtime is part of the cache key: editing the corpus spawns a fresh server.
+    return IndexServer(corpus_path)
 
 
 # --------------------------------------------------------------------------
@@ -101,14 +165,20 @@ with tab1:
     c3.metric("r-index", f"{ri_mb:.2f} MB", f"{sa_mb/ri_mb:.0f}x smaller",
               delta_color="inverse")
 
-    fig, ax = plt.subplots(figsize=(7, 3.2))
+    fig, ax = plt.subplots(figsize=(5.2, 3.2), dpi=120)
     ax.bar(["suffix array", "r-index"], [sa_mb, ri_mb], color=["#1f77b4", "#ff7f0e"])
     ax.set_ylabel("index size (MB)")
-    ax.set_title(f"{g} genomes  ({row['n']/1e6:.1f} M bases,  r = {row['r']:,})")
+    noun = "genome" if g == 1 else "genomes"
+    ax.set_title(f"{g} {noun}  ({row['n']/1e6:.1f} M bases,  r = {row['r']:,})",
+                 fontsize=10)
+    ax.set_ylim(0, sa_mb * 1.18)  # headroom so the bar label clears the title
     for i, v in enumerate([sa_mb, ri_mb]):
-        ax.text(i, v, f" {v:.2f} MB", va="bottom", ha="center")
-    st.pyplot(fig)
-    st.caption("The r-index cost follows r (the number of BWT runs), not n.")
+        ax.text(i, v, f" {v:.2f} MB", va="bottom", ha="center", fontsize=9)
+    fig.tight_layout()
+    _, mid, _ = st.columns([1, 2, 1])
+    with mid:
+        st.pyplot(fig, width="content")
+        st.caption("The r-index cost follows r (the number of BWT runs), not n.")
 
 # ===== Tab 2: how it works ================================================
 with tab2:
@@ -136,7 +206,13 @@ with tab2:
             st.caption(f"n = {tr['n']},  r = {tr['r']}")
             if steps:
                 smax = len(steps)
-                s_idx = st.slider("Backward search step", 1, smax, smax) - 1
+                if smax > 1:
+                    s_idx = st.slider("Backward search step", 1, smax, smax) - 1
+                else:
+                    # st.slider requires min < max, so skip it for a single step
+                    # (one-character pattern, or last character absent).
+                    s_idx = 0
+                    st.caption("Single step.")
             else:
                 s_idx = None
 
@@ -188,30 +264,69 @@ with tab2:
 # ===== Tab 3: at scale ====================================================
 with tab3:
     st.header("It also works on real data")
-    default_corpus = os.path.join(ROOT, "data", "corpus.txt")
+    st.write("The r-index and a classic suffix array are built once and kept in "
+             "memory, so changing the pattern reruns the query without "
+             "rebuilding either structure.")
+    # A moderate corpus keeps the live demo snappy. Point this at a larger file
+    # (for example a 20 MB data/corpus.txt) to show the same query at scale.
+    default_corpus = os.path.join(ROOT, "data", "demo_corpus.txt")
     corpus = st.text_input("Corpus file", value=default_corpus)
     pat = st.text_input("Pattern to locate", value="ACGTACGT", key="scale_pat")
 
-    if st.button("Run query") and os.path.exists(corpus):
-        size = os.path.getsize(corpus)
-        t0 = time.time()
-        tr = run_trace(corpus, pat)
-        dt = (time.time() - t0) * 1000
-
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Corpus size", f"{size/1e6:.1f} MB")
-        c2.metric("BWT runs r", f"{tr['r']:,}")
-        c3.metric("Occurrences", f"{tr['count']:,}")
-        st.caption(f"build + query in {dt:.0f} ms  "
-                   f"(the CLI rebuilds the index each call)")
-
-        # Occurrence density strip along the text.
-        if tr["occ"]:
-            fig, ax = plt.subplots(figsize=(9, 1.2))
-            ax.hist(tr["occ"], bins=120, color="#ff7f0e")
-            ax.set_yticks([])
-            ax.set_xlabel("position in text")
-            ax.set_title("where the pattern occurs")
-            st.pyplot(fig)
-    elif not os.path.exists(corpus):
+    if not os.path.exists(corpus):
         st.warning(f"file not found: {corpus}  (generate one with scripts/gen_data.py)")
+    else:
+        size = os.path.getsize(corpus)
+        server = None
+        try:
+            with st.spinner(f"Building r-index + suffix array over "
+                            f"{size/1e6:.0f} MB (first time only)..."):
+                server = get_server(corpus, os.path.getmtime(corpus))
+        except Exception as e:  # noqa: BLE001
+            st.error(f"could not start the index server: {e}")
+
+        if server is not None:
+            m = server.meta
+            sa_b = m.get("SA_BYTES", 0)
+            ri_b = max(m.get("RINDEX_BYTES", 1), 1)
+
+            c1, c2, c3, c4 = st.columns(4)
+            c1.metric("Characters", f"{m.get('CHARS', 0):,}")
+            c2.metric("BWT runs r", f"{m.get('R', 0):,}")
+            c3.metric("Suffix array", human_bytes(sa_b))
+            c4.metric("r-index", human_bytes(ri_b),
+                      f"{sa_b/ri_b:.0f}x smaller", delta_color="inverse")
+
+            if st.button("Run query") and pat:
+                res = server.query(pat)
+                st.metric("Occurrences", f"{res['count']:,}")
+
+                # Same answers, different cost: a live r-index vs suffix array.
+                st.markdown("**r-index vs suffix array** (same result, per query)")
+                st.table([
+                    {"query": "count",
+                     "r-index": f"{res['ri_count_us']:.3f} µs",
+                     "suffix array": f"{res['sa_count_us']:.3f} µs"},
+                    {"query": "locate",
+                     "r-index": f"{res['ri_locate_us']:.2f} µs",
+                     "suffix array": f"{res['sa_locate_us']:.2f} µs"},
+                ])
+                st.caption("The suffix array answers fast but stores n integers; "
+                           "the r-index is O(r) and far smaller, trading a little "
+                           "query time for a lot of space.")
+
+                # Occurrence density strip along the text. Constrain the parent
+                # column so Streamlit does not upscale the figure (and its fonts).
+                if res["occ"]:
+                    fig, ax = plt.subplots(figsize=(7.8, 1.7), dpi=120)
+                    ax.hist(res["occ"], bins=120, color="#ff7f0e")
+                    ax.set_yticks([])
+                    ax.set_xlabel("position in text")
+                    ax.set_title("where the pattern occurs", fontsize=10)
+                    fig.tight_layout()
+                    _, mid, _ = st.columns([1, 8, 1])
+                    with mid:
+                        st.pyplot(fig, width="content")
+                    if len(res["occ"]) < res["count"]:
+                        st.caption(f"(showing the first {len(res['occ']):,} of "
+                                   f"{res['count']:,} positions)")
