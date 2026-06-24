@@ -1,7 +1,7 @@
 """Live demo for the r-index, driven by the real C++ engine.
 
 Run with:
-    ~/miniforge3/envs/artificio/bin/streamlit run scripts/demo_app.py
+    streamlit run scripts/demo_app.py
 
 Three tabs:
   1. Space explosion  -- the thesis: index size vs number of genomes.

@@ -1,0 +1,6 @@
+# Python dependencies for the benchmark scripts and the live demo.
+# The r-index engine itself is C++ and needs none of these.
+numpy==2.3.1
+matplotlib==3.10.7
+streamlit==1.58.0
+pillow==11.3.0

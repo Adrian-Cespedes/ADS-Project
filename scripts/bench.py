@@ -1,8 +1,8 @@
 #!/usr/bin/env python
 """r-index benchmark driver (genome-scale simulation).
 
-Run with the conda env that has numpy + matplotlib, e.g.:
-    /home/adrianjcz/miniforge3/envs/artificio/bin/python scripts/bench.py
+Run with the project environment active (see requirements.txt):
+    python scripts/bench.py
 
 Two experiments:
   A. Scaling   -- realistic SNP rate (0.1%), grow n (more haplotypes).

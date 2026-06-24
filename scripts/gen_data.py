@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """Generate a highly repetitive text corpus for r-index experiments.
 
 Produces `copies` near-identical versions of a random base text, mutating a

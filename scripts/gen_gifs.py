@@ -2,7 +2,7 @@
 
 These need no live server, so they always work when projected in slides.
 
-Run with:  ~/miniforge3/envs/artificio/bin/python scripts/gen_gifs.py
+Run with:  python scripts/gen_gifs.py
 """
 import csv
 import os

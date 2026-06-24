@@ -30,7 +30,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 
 # 3. Generate a repetitive DNA corpus (200 copies x 5000 bases, 1% mutations)
-python3 scripts/gen_data.py data/corpus.txt 5000 200 0.01
+python scripts/gen_data.py data/corpus.txt 5000 200 0.01
 
 # 4. See the space win, then query
 ./build/rindex info   data/corpus.txt
@@ -55,11 +55,30 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ```
 
+## Python setup
+
+The benchmark scripts and the live demo need a few Python packages (listed in
+`requirements.txt`); the C++ engine needs none. Set up an environment with
+either uv or conda, then run every `python` / `streamlit` command below with it
+active.
+
+```sh
+# Option A: uv
+uv venv
+source .venv/bin/activate
+uv pip install -r requirements.txt
+
+# Option B: conda
+conda create -n rindex python=3.11 -y
+conda activate rindex
+pip install -r requirements.txt
+```
+
 ## Usage
 
 ```sh
 # Generate a repetitive corpus (DNA-like): 200 copies, 1% mutations
-python3 scripts/gen_data.py data/corpus.txt 5000 200 0.01
+python scripts/gen_data.py data/corpus.txt 5000 200 0.01
 
 # Headline space numbers: n, r, and r-index vs suffix array
 ./build/rindex info data/corpus.txt
@@ -77,7 +96,7 @@ python3 scripts/gen_data.py data/corpus.txt 5000 200 0.01
 # Benchmark (build once, time count/locate separately)
 ./build/rindex bench data/corpus.txt 32 1000
 
-# Full genome-scale benchmark suite + plots (needs numpy + matplotlib)
+# Full genome-scale benchmark suite + plots (see Python setup above)
 python scripts/bench.py        # writes bench/*.csv and bench/*.png
 ```
 
@@ -90,10 +109,9 @@ space). Tab 3 builds both structures once via the `serve` command and keeps
 them in memory, so changing the pattern reruns the query without rebuilding.
 
 ```sh
-PY=~/miniforge3/envs/artificio/bin
-$PY/python scripts/gen_space_demo.py          # precompute slider data (once)
-python3 scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001  # tab 3 corpus (3 MB)
-$PY/streamlit run scripts/demo_app.py         # launch the app
+python scripts/gen_space_demo.py     # precompute slider data (once)
+python scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001   # tab 3 corpus (3 MB)
+streamlit run scripts/demo_app.py    # launch the app
 ```
 
 Tab 3 defaults to `data/demo_corpus.txt` (3 MB) so a query returns in a few
@@ -103,7 +121,7 @@ show the same query at full scale.
 Safety net for the talk: pre-rendered animations (no server needed).
 
 ```sh
-$PY/python scripts/gen_gifs.py                # writes bench/*.gif
+python scripts/gen_gifs.py                    # writes bench/*.gif
 ```
 
 ## How it works

@@ -5,7 +5,7 @@ For a range of haplotype counts, build the index and record the suffix-array
 size vs the r-index size. Writes bench/space_demo.csv so the Streamlit slider
 is instant during the talk.
 
-Run with:  ~/miniforge3/envs/artificio/bin/python scripts/gen_space_demo.py
+Run with:  python scripts/gen_space_demo.py
 """
 import csv
 import os
