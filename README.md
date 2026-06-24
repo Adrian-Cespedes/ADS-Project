@@ -172,32 +172,38 @@ samples, never the `n` characters, and still answers both queries:
 Both queries therefore run in space proportional to `r`, not `n`. Full
 derivations and worked examples are in `notes/r-index-notes.pdf`.
 
-## Benchmark results (genome-scale simulation)
+## Benchmark results (real SARS-CoV-2 genomes)
 
-DNA-like haplotypes (length-100kb reference + per-base SNPs). Suffix array
-costs 8 bytes/entry; the r-index stores O(r).
+Complete SARS-CoV-2 genomes from NCBI (see [Real genome data](#real-genome-data)),
+concatenated into one corpus. All three structures are built in memory and
+measured by the `serve` command; sizes are the real serialized footprints.
 
-**Scaling at a realistic 0.1% SNP rate** — grow the corpus (more haplotypes):
+**Three structures head to head** (1000 genomes, n = 29.7 M, pattern `ACGAAC`,
+8,955 occurrences):
 
-| n (bases) | r (runs) | suffix array | r-index | smaller | count | locate |
-|-----------|----------|--------------|---------|---------|-------|--------|
-| 1M  |  80,896 |   7.6 MB | 0.46 MB |  17x | 15 us | 22 us |
-| 10M | 138,548 |  76.3 MB | 0.79 MB |  97x | 11 us | 31 us |
-| 50M | 401,272 | 381.5 MB | 2.30 MB | 166x | 15 us | 145 us |
+| metric | r-index | compressed suffix tree | suffix array |
+|--------|---------|------------------------|--------------|
+| size              | **543.89 KB** | 87.70 MB  | 226.66 MB |
+| build (once)      | 22.4 s        | 6.5 s     | 4.1 s     |
+| count (per query) | 0.335 us      | 0.132 us  | 0.233 us  |
+| locate (per query)| 750.8 us      | 5567.3 us | 1.5 us    |
 
-The suffix array grows linearly with `n`; the r-index barely moves (50x more
-text -> 5x more index). `count` time is essentially flat. `locate` grows with
-the number of occurrences (more haplotypes -> more matches per pattern).
+The r-index is **427x smaller** than the suffix array and **165x smaller** than
+the compressed suffix tree. It pays for that with a slower build and locate;
+`count` is sub-microsecond for all three.
 
-**Divergence at n = 10M** — fix the corpus, vary the mutation rate:
+**Size scaling** — add more near-identical genomes:
 
-| divergence | r (runs) | n/r | r-index | (SA constant) |
-|------------|----------|-----|---------|---------------|
-| 0.01% |  81,075 | 123 | 0.46 MB | 76.3 MB |
-| 0.1%  | 138,548 |  72 | 0.79 MB | 76.3 MB |
-| 1%    | 694,635 |  14 | 3.97 MB | 76.3 MB |
+| genomes | n (chars) | r (runs) | suffix array | CST | r-index | r-index vs SA |
+|---------|-----------|----------|--------------|-----|---------|---------------|
+| 100  |  2,975,352 | 30,793 |  22.70 MB |  8.78 MB | 180.43 KB | 129x |
+| 500  | 14,860,896 | 61,489 | 113.38 MB | 43.51 MB | 360.29 KB | 322x |
+| 1000 | 29,709,215 | 92,824 | 226.66 MB | 87.70 MB | 543.89 KB | 427x |
 
-The r-index cost tracks the data's *repetitiveness* (`r`), not its length.
+The suffix array grows linearly with `n`, the compressed suffix tree close
+behind; the r-index barely moves because its cost tracks the number of BWT runs
+`r`, which grows slowly as near-identical genomes are added. Synthetic scaling
+and divergence experiments are in `scripts/bench.py` (plots in `bench/`).
 
 See `bench/A_space_vs_n.png` and `bench/B_space_vs_divergence.png`.
 
