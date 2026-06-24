@@ -112,7 +112,8 @@ class IndexServer:
                 break
             parts = line.split()
             if len(parts) == 2:
-                self.meta[parts[0]] = int(parts[1])
+                v = parts[1]
+                self.meta[parts[0]] = int(v) if v.isdigit() else float(v)
 
     def query(self, pattern: str) -> dict:
         self.proc.stdin.write(pattern.replace("\n", "") + "\n")
@@ -299,14 +300,17 @@ with tab2:
 # ===== Tab 3: at scale ====================================================
 with tab3:
     st.header("It also works on real data")
-    st.write("The r-index and a classic suffix array are built once and kept in "
-             "memory, so changing the pattern reruns the query without "
-             "rebuilding either structure.")
-    # A moderate corpus keeps the live demo snappy. Point this at a larger file
-    # (for example a 20 MB data/corpus.txt) to show the same query at scale.
-    default_corpus = os.path.join(ROOT, "data", "demo_corpus.txt")
+    st.write("The r-index, a classic suffix array, and a compressed suffix tree "
+             "are built once and kept in memory, so changing the pattern reruns "
+             "the query without rebuilding anything.")
+    # Prefer the real SARS-CoV-2 corpus if it has been downloaded, otherwise the
+    # small synthetic one. See README for how to fetch real genomes.
+    sars = os.path.join(ROOT, "data", "sars1000.txt")
+    demo = os.path.join(ROOT, "data", "demo_corpus.txt")
+    default_corpus = sars if os.path.exists(sars) else demo
     corpus = st.text_input("Corpus file", value=default_corpus)
-    pat = st.text_input("Pattern to locate", value="ACGTACGT", key="scale_pat")
+    # ACGAAC is the SARS-CoV-2 transcription-regulatory core (a few per genome).
+    pat = st.text_input("Pattern to locate", value="ACGAAC", key="scale_pat")
 
     if not os.path.exists(corpus):
         st.warning(f"file not found: {corpus}  (generate one with scripts/gen_data.py)")
@@ -314,8 +318,9 @@ with tab3:
         size = os.path.getsize(corpus)
         server = None
         try:
-            with st.spinner(f"Building r-index + suffix array over "
-                            f"{size/1e6:.0f} MB (first time only)..."):
+            with st.spinner(f"Building r-index + suffix array + compressed "
+                            f"suffix tree over {size/1e6:.0f} MB (first time "
+                            f"only)..."):
                 server = get_server(corpus, os.path.getmtime(corpus))
         except Exception as e:  # noqa: BLE001
             st.error(f"could not start the index server: {e}")
@@ -341,13 +346,17 @@ with tab3:
                 # Same answers, different cost: three live structures head to
                 # head. The suffix array and CST are fast/uncompressed-ish; the
                 # r-index trades a little query time for a lot of space.
-                st.markdown("**Same result, different cost** (per query)")
+                st.markdown("**Same result, different cost**")
                 st.table([
-                    {"query": "count",
+                    {"step": "build (once)",
+                     "r-index": f"{m.get('RI_BUILD_MS', 0):.0f} ms",
+                     "compressed suffix tree": f"{m.get('CST_BUILD_MS', 0):.0f} ms",
+                     "suffix array": f"{m.get('SA_BUILD_MS', 0):.0f} ms"},
+                    {"step": "count (per query)",
                      "r-index": f"{res['ri_count_us']:.3f} µs",
                      "compressed suffix tree": f"{res['cst_count_us']:.3f} µs",
                      "suffix array": f"{res['sa_count_us']:.3f} µs"},
-                    {"query": "locate",
+                    {"step": "locate (per query)",
                      "r-index": f"{res['ri_locate_us']:.2f} µs",
                      "compressed suffix tree": f"{res['cst_locate_us']:.2f} µs",
                      "suffix array": f"{res['sa_locate_us']:.2f} µs"},

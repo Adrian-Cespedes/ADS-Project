@@ -378,18 +378,41 @@ int cmd_serve(const std::string& path) {
     auto us = [](auto d) {
         return std::chrono::duration<double, std::micro>(d).count();
     };
+    auto ms = [](auto d) {
+        return std::chrono::duration<double, std::milli>(d).count();
+    };
 
     std::string text = read_file(path);
-    std::vector<uint64_t> sa;
-    ri::RIndex idx = ri::RIndex::build(text, &sa);
-    ri::SuffixTree st = ri::SuffixTree::build(text);
 
+    // Build each structure independently so their build times are comparable.
+    auto rb0 = clock::now();
+    ri::RIndex idx = ri::RIndex::build(text);
+    double ri_build_ms = ms(clock::now() - rb0);
+
+    auto sb0 = clock::now();
+    sdsl::csa_bitcompressed<> sa_csa;
+    sdsl::construct_im(sa_csa, text.c_str(), 1);
+    double sa_build_ms = ms(clock::now() - sb0);
+
+    auto cb0 = clock::now();
+    ri::SuffixTree st = ri::SuffixTree::build(text);
+    double cst_build_ms = ms(clock::now() - cb0);
+
+    // Extract a plain suffix array (the n*8-byte layout we report) for the
+    // classic baseline queries.
+    std::vector<uint64_t> sa(sa_csa.size());
+    for (uint64_t i = 0; i < sa_csa.size(); ++i) sa[i] = sa_csa[i];
+
+    std::cout << std::fixed << std::setprecision(1);
     std::cout << "N " << idx.bwt.n << "\n";
     std::cout << "CHARS " << text.size() << "\n";
     std::cout << "R " << idx.bwt.r << "\n";
     std::cout << "SA_BYTES " << idx.bwt.suffix_array_bytes() << "\n";
     std::cout << "CST_BYTES " << st.cst_bytes() << "\n";
     std::cout << "RINDEX_BYTES " << idx.bwt.rlbwt_bytes() << "\n";
+    std::cout << "RI_BUILD_MS " << ri_build_ms << "\n";
+    std::cout << "SA_BUILD_MS " << sa_build_ms << "\n";
+    std::cout << "CST_BUILD_MS " << cst_build_ms << "\n";
     std::cout << "READY" << std::endl;
 
     std::cout << std::fixed << std::setprecision(3);

@@ -114,14 +114,42 @@ python scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001   # tab 3 corpus 
 streamlit run scripts/demo_app.py    # launch the app
 ```
 
-Tab 3 defaults to `data/demo_corpus.txt` (3 MB) so a query returns in a few
-seconds. Point it at a larger file (for example a 20 MB `data/corpus.txt`) to
-show the same query at full scale.
+Tab 3 prefers `data/sars1000.txt` (real genomes, see below) if present, and
+otherwise falls back to `data/demo_corpus.txt`. You can point it at any file. It
+compares the r-index, a classic suffix array, and a compressed suffix tree side
+by side (build, count, locate, and size).
 
 Safety net for the talk: pre-rendered animations (no server needed).
 
 ```sh
 python scripts/gen_gifs.py                    # writes bench/*.gif
+```
+
+## Real genome data
+
+The r-index shines on collections of near-identical sequences, so the best demo
+is many real genomes. `fetch_sarscov2.py` pulls complete SARS-CoV-2 genomes from
+NCBI (public E-utilities, no install), and `fasta_to_corpus.py` strips the FASTA
+headers and newlines into the raw stream the CLI reads:
+
+```sh
+python scripts/fetch_sarscov2.py data/sars1000.fasta 1000
+python scripts/fasta_to_corpus.py data/sars1000.txt data/sars1000.fasta
+./build/rindex info data/sars1000.txt
+```
+
+On 1000 genomes (~30 MB) the r-index is about **430x smaller** than the suffix
+array, and `verify` / `verify-locate` pass against the naive baseline. Querying
+the transcription-regulatory core `ACGAAC` returns ~9 hits per genome, and the
+leader `ACGAACAAAC` about one, as expected for a coronavirus.
+
+A release-date window targets a specific wave (an approximation of a lineage;
+exact Pango lineages need the NCBI `datasets` CLI with `--lineage`):
+
+```sh
+# early Omicron period (December 2021)
+python scripts/fetch_sarscov2.py data/omicron.fasta 800 --since 2021/12/01 --until 2021/12/20
+python scripts/fasta_to_corpus.py data/omicron.txt data/omicron.fasta
 ```
 
 ## How it works
