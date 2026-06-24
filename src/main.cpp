@@ -267,6 +267,11 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     auto t1 = now();
     double build_ms = ms(t1 - t0);
 
+    auto st0 = now();
+    ri::SuffixTree st = ri::SuffixTree::build(text);
+    auto st1 = now();
+    double cst_build_ms = ms(st1 - st0);
+
     // Prepare query patterns: random substrings of the text (exist in it).
     std::mt19937_64 rng(2024);
     pat_len = std::min(pat_len, text.size());
@@ -293,10 +298,23 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     double locate_us = pats.empty() ? 0 : us(l1 - l0) / pats.size();
     double avg_occ = pats.empty() ? 0 : static_cast<double>(total_occ) / pats.size();
 
+    // Time the compressed suffix tree on the same queries.
+    uint64_t sink_cst = 0;
+    auto cc0 = now();
+    for (auto& p : pats) sink_cst += st.count(p);
+    auto cc1 = now();
+    double cst_count_us = pats.empty() ? 0 : us(cc1 - cc0) / pats.size();
+    uint64_t cst_occ = 0;
+    auto cl0 = now();
+    for (auto& p : pats) cst_occ += st.locate(p).size();
+    auto cl1 = now();
+    double cst_locate_us = pats.empty() ? 0 : us(cl1 - cl0) / pats.size();
+
     uint64_t n = idx.bwt.n;
     uint64_t r = idx.bwt.r;
     uint64_t sa_bytes = idx.bwt.suffix_array_bytes();
     uint64_t rl_bytes = idx.bwt.rlbwt_bytes();
+    uint64_t cst_bytes = st.cst_bytes();
 
     std::cout << std::fixed << std::setprecision(3);
     std::cout << "file       : " << path << "\n";
@@ -311,14 +329,19 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     std::cout << "SA bytes   : " << sa_bytes << "\n";
     std::cout << "rindex by  : " << rl_bytes << "  (" << std::setprecision(1)
               << static_cast<double>(sa_bytes) / rl_bytes << "x smaller)\n";
-    // CSV: n,r,build_ms,count_us,locate_us,avg_occ,sa_bytes,rlbwt_bytes
+    std::cout << "CST bytes  : " << cst_bytes << "  ("
+              << static_cast<double>(cst_bytes) / rl_bytes << "x the r-index)"
+              << std::setprecision(3) << "\n";
+    // CSV: n,r,build_ms,count_us,locate_us,avg_occ,sa_bytes,rlbwt_bytes,
+    //      cst_bytes,cst_build_ms,cst_count_us,cst_locate_us
     std::cout << std::setprecision(4);
     std::cout << "CSV:" << n << "," << r << "," << build_ms << "," << count_us
               << "," << locate_us << "," << avg_occ << "," << sa_bytes << ","
-              << rl_bytes << "\n";
+              << rl_bytes << "," << cst_bytes << "," << cst_build_ms << ","
+              << cst_count_us << "," << cst_locate_us << "\n";
     // Print a checksum so the optimizer cannot dead-code-eliminate the timed
-    // count loop (its result must be observable).
-    std::cerr << "# chk=" << (sink ^ total_occ) << "\n";
+    // loops (their results must be observable).
+    std::cerr << "# chk=" << (sink ^ total_occ ^ sink_cst ^ cst_occ) << "\n";
     return 0;
 }
 

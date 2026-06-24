@@ -53,18 +53,20 @@ def run_bench(path, pat_len=32, num_queries=300):
         if line.startswith("CSV:"):
             vals = line[4:].split(",")
             keys = ["n", "r", "build_ms", "count_us", "locate_us",
-                    "avg_occ", "sa_bytes", "rlbwt_bytes"]
+                    "avg_occ", "sa_bytes", "rlbwt_bytes",
+                    "cst_bytes", "cst_build_ms", "cst_count_us", "cst_locate_us"]
             row = dict(zip(keys, (float(v) for v in vals)))
-            row["n"] = int(row["n"]); row["r"] = int(row["r"])
-            row["sa_bytes"] = int(row["sa_bytes"])
-            row["rlbwt_bytes"] = int(row["rlbwt_bytes"])
+            for k in ("n", "r", "sa_bytes", "rlbwt_bytes", "cst_bytes"):
+                row[k] = int(row[k])
             return row
     raise RuntimeError("no CSV line in bench output:\n" + res.stdout + res.stderr)
 
 
 def save_csv(rows, path, extra_cols):
     keys = extra_cols + ["n", "r", "build_ms", "count_us", "locate_us",
-                         "avg_occ", "sa_bytes", "rlbwt_bytes"]
+                         "avg_occ", "sa_bytes", "rlbwt_bytes",
+                         "cst_bytes", "cst_build_ms", "cst_count_us",
+                         "cst_locate_us"]
     with open(path, "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
@@ -81,7 +83,7 @@ def experiment_scaling():
     print("\n=== Experiment A: scaling at SNP rate 0.1% ===")
     base_len, p = 100_000, 0.001
     rows = []
-    for copies in [10, 20, 50, 100, 200, 500]:
+    for copies in [10, 20, 50, 100, 200, 300]:
         gen_corpus(TMP, base_len, copies, p)
         r = run_bench(TMP)
         r["copies"] = copies
@@ -114,10 +116,14 @@ def plots(scaling, divergence):
         return
     ns = [r["n"] / 1e6 for r in scaling]
 
-    # A1: the headline -- space vs n, r-index vs suffix array.
+    # A1: the headline -- space vs n, three structures.
     fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot(ns, [mb(r["sa_bytes"]) for r in scaling], "o-", label="suffix array (8n bytes)")
-    ax.plot(ns, [mb(r["rlbwt_bytes"]) for r in scaling], "s-", label="r-index (O(r))")
+    ax.plot(ns, [mb(r["sa_bytes"]) for r in scaling], "o-", color="C0",
+            label="suffix array (8n bytes)")
+    ax.plot(ns, [mb(r["cst_bytes"]) for r in scaling], "^-", color="C1",
+            label="compressed suffix tree")
+    ax.plot(ns, [mb(r["rlbwt_bytes"]) for r in scaling], "s-", color="C2",
+            label="r-index (O(r))")
     ax.set_xlabel("text size n (millions of bases)")
     ax.set_ylabel("index size (MB)")
     ax.set_yscale("log")
@@ -128,14 +134,21 @@ def plots(scaling, divergence):
     fig.savefig(os.path.join(OUT, "A_space_vs_n.png"), dpi=140)
     fig.savefig(os.path.join(OUT, "A_space_vs_n.svg"))
 
-    # A2: query time vs n.
+    # A2: query time vs n -- r-index vs compressed suffix tree.
     fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot(ns, [r["count_us"] for r in scaling], "o-", label="count")
-    ax.plot(ns, [r["locate_us"] for r in scaling], "s-", label="locate")
+    ax.plot(ns, [r["count_us"] for r in scaling], "o-", color="C2",
+            label="r-index count")
+    ax.plot(ns, [r["cst_count_us"] for r in scaling], "o--", color="C1",
+            label="CST count")
+    ax.plot(ns, [r["locate_us"] for r in scaling], "s-", color="C2",
+            label="r-index locate")
+    ax.plot(ns, [r["cst_locate_us"] for r in scaling], "s--", color="C1",
+            label="CST locate")
     ax.set_xlabel("text size n (millions of bases)")
     ax.set_ylabel("time per query (us)")
-    ax.set_title("Query time vs corpus size")
-    ax.grid(True, ls=":", alpha=0.5)
+    ax.set_yscale("log")
+    ax.set_title("Query time vs corpus size (r-index vs compressed suffix tree)")
+    ax.grid(True, which="both", ls=":", alpha=0.5)
     ax.legend()
     fig.tight_layout()
     fig.savefig(os.path.join(OUT, "A_querytime_vs_n.png"), dpi=140)
@@ -153,8 +166,10 @@ def plots(scaling, divergence):
     # B1: r-index size vs divergence.
     ps = [r["p"] * 100 for r in divergence]
     fig, ax = plt.subplots(figsize=(7, 4.5))
-    ax.plot(ps, [mb(r["rlbwt_bytes"]) for r in divergence], "s-", color="C3",
+    ax.plot(ps, [mb(r["rlbwt_bytes"]) for r in divergence], "s-", color="C2",
             label="r-index")
+    ax.plot(ps, [mb(r["cst_bytes"]) for r in divergence], "^-", color="C1",
+            label="compressed suffix tree")
     ax.axhline(mb(divergence[0]["sa_bytes"]), ls="--", color="C0",
                label="suffix array (constant)")
     ax.set_xlabel("divergence / mutation rate (%)")
