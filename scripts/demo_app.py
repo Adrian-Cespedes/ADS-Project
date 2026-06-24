@@ -6,8 +6,9 @@ Run with:
 Three tabs:
   1. Space explosion  -- the thesis: index size vs number of genomes.
   2. How it works     -- animate backward search and highlight occurrences.
-  3. At scale         -- r-index vs suffix array on a large corpus, kept in
-                         memory (the `serve` command) so queries do not rebuild.
+  3. At scale         -- r-index vs suffix array vs compressed suffix tree on a
+                         large corpus, kept in memory (the `serve` command) so
+                         queries do not rebuild.
 """
 import csv
 import os
@@ -15,7 +16,7 @@ import subprocess
 import tempfile
 import time
 
-import matplotlib.pyplot as plt
+import plotly.graph_objects as go
 import streamlit as st
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,6 +24,9 @@ RINDEX = os.path.join(ROOT, "build", "rindex")
 SPACE_CSV = os.path.join(ROOT, "bench", "space_demo.csv")
 
 st.set_page_config(page_title="r-index live demo", layout="wide")
+
+# Shared colors so every chart speaks the same visual language.
+PALETTE = {"sa": "#4C78A8", "cst": "#F58518", "ri": "#54A24B", "occ": "#E45756"}
 
 
 # --------------------------------------------------------------------------
@@ -114,10 +118,12 @@ class IndexServer:
         self.proc.stdin.write(pattern.replace("\n", "") + "\n")
         self.proc.stdin.flush()
         res = {"count": 0, "ri_count_us": 0.0, "ri_locate_us": 0.0,
-               "sa_count_us": 0.0, "sa_locate_us": 0.0, "occ": []}
+               "sa_count_us": 0.0, "sa_locate_us": 0.0,
+               "cst_count_us": 0.0, "cst_locate_us": 0.0, "occ": []}
         keymap = {"QN": "count", "RI_COUNT_US": "ri_count_us",
                   "RI_LOCATE_US": "ri_locate_us", "SA_COUNT_US": "sa_count_us",
-                  "SA_LOCATE_US": "sa_locate_us"}
+                  "SA_LOCATE_US": "sa_locate_us", "CST_COUNT_US": "cst_count_us",
+                  "CST_LOCATE_US": "cst_locate_us"}
         while True:
             line = self.proc.stdout.readline()
             if not line:
@@ -159,26 +165,55 @@ with tab1:
     sa_mb = row["sa_bytes"] / 1e6
     ri_mb = row["rlbwt_bytes"] / 1e6
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Text size", f"{row['n']/1e6:.1f} M bases")
-    c2.metric("Suffix array", f"{sa_mb:.1f} MB")
-    c3.metric("r-index", f"{ri_mb:.2f} MB", f"{sa_mb/ri_mb:.0f}x smaller",
-              delta_color="inverse")
+    # The CST column is optional: it only appears once space_demo.csv is
+    # regenerated with it, so the headline chart degrades gracefully to two bars.
+    cst_mb = row["cst_bytes"] / 1e6 if "cst_bytes" in row else None
 
-    fig, ax = plt.subplots(figsize=(5.2, 3.2), dpi=120)
-    ax.bar(["suffix array", "r-index"], [sa_mb, ri_mb], color=["#1f77b4", "#ff7f0e"])
-    ax.set_ylabel("index size (MB)")
+    cols = st.columns(4 if cst_mb is not None else 3)
+    cols[0].metric("Text size", f"{row['n']/1e6:.1f} M bases")
+    cols[1].metric("Suffix array", f"{sa_mb:.1f} MB")
+    if cst_mb is not None:
+        cols[2].metric("Compressed suffix tree", f"{cst_mb:.2f} MB")
+        cols[3].metric("r-index", f"{ri_mb:.2f} MB", f"{sa_mb/ri_mb:.0f}x smaller",
+                       delta_color="inverse")
+    else:
+        cols[2].metric("r-index", f"{ri_mb:.2f} MB", f"{sa_mb/ri_mb:.0f}x smaller",
+                       delta_color="inverse")
+
+    labels = ["suffix array"]
+    values = [sa_mb]
+    colors = [PALETTE["sa"]]
+    if cst_mb is not None:
+        labels.append("compressed<br>suffix tree")
+        values.append(cst_mb)
+        colors.append(PALETTE["cst"])
+    labels.append("r-index")
+    values.append(ri_mb)
+    colors.append(PALETTE["ri"])
+
     noun = "genome" if g == 1 else "genomes"
-    ax.set_title(f"{g} {noun}  ({row['n']/1e6:.1f} M bases,  r = {row['r']:,})",
-                 fontsize=10)
-    ax.set_ylim(0, sa_mb * 1.18)  # headroom so the bar label clears the title
-    for i, v in enumerate([sa_mb, ri_mb]):
-        ax.text(i, v, f" {v:.2f} MB", va="bottom", ha="center", fontsize=9)
-    fig.tight_layout()
+    fig = go.Figure(go.Bar(
+        x=labels, y=values, marker_color=colors,
+        text=[f"{v:.2f} MB" for v in values], textposition="outside",
+        textfont_size=14, cliponaxis=False,
+        hovertemplate="%{x}<br><b>%{y:.2f} MB</b><extra></extra>",
+    ))
+    fig.update_layout(
+        title=dict(
+            text=f"<b>{g} {noun}</b>   ·   {row['n']/1e6:.1f} M bases   ·   r = {row['r']:,}",
+            x=0.5, xanchor="center", font_size=15),
+        yaxis=dict(title="index size (MB)", range=[0, max(values) * 1.18],
+                   showgrid=True, gridcolor="rgba(0,0,0,0.07)"),
+        xaxis=dict(title=None),
+        template="plotly_white", height=420,
+        margin=dict(l=10, r=10, t=70, b=10), showlegend=False,
+        transition=dict(duration=450, easing="cubic-in-out"),
+    )
     _, mid, _ = st.columns([1, 2, 1])
     with mid:
-        st.pyplot(fig, width="content")
-        st.caption("The r-index cost follows r (the number of BWT runs), not n.")
+        st.plotly_chart(fig, width="stretch")
+        st.caption("The r-index cost follows r (the number of BWT runs), not n — "
+                   "so it barely moves while the suffix array explodes.")
 
 # ===== Tab 2: how it works ================================================
 with tab2:
@@ -288,45 +323,55 @@ with tab3:
         if server is not None:
             m = server.meta
             sa_b = m.get("SA_BYTES", 0)
+            cst_b = m.get("CST_BYTES", 0)
             ri_b = max(m.get("RINDEX_BYTES", 1), 1)
 
-            c1, c2, c3, c4 = st.columns(4)
+            c1, c2, c3, c4, c5 = st.columns(5)
             c1.metric("Characters", f"{m.get('CHARS', 0):,}")
             c2.metric("BWT runs r", f"{m.get('R', 0):,}")
             c3.metric("Suffix array", human_bytes(sa_b))
-            c4.metric("r-index", human_bytes(ri_b),
+            c4.metric("Compressed suffix tree", human_bytes(cst_b))
+            c5.metric("r-index", human_bytes(ri_b),
                       f"{sa_b/ri_b:.0f}x smaller", delta_color="inverse")
 
             if st.button("Run query") and pat:
                 res = server.query(pat)
                 st.metric("Occurrences", f"{res['count']:,}")
 
-                # Same answers, different cost: a live r-index vs suffix array.
-                st.markdown("**r-index vs suffix array** (same result, per query)")
+                # Same answers, different cost: three live structures head to
+                # head. The suffix array and CST are fast/uncompressed-ish; the
+                # r-index trades a little query time for a lot of space.
+                st.markdown("**Same result, different cost** (per query)")
                 st.table([
                     {"query": "count",
                      "r-index": f"{res['ri_count_us']:.3f} µs",
+                     "compressed suffix tree": f"{res['cst_count_us']:.3f} µs",
                      "suffix array": f"{res['sa_count_us']:.3f} µs"},
                     {"query": "locate",
                      "r-index": f"{res['ri_locate_us']:.2f} µs",
+                     "compressed suffix tree": f"{res['cst_locate_us']:.2f} µs",
                      "suffix array": f"{res['sa_locate_us']:.2f} µs"},
                 ])
-                st.caption("The suffix array answers fast but stores n integers; "
-                           "the r-index is O(r) and far smaller, trading a little "
-                           "query time for a lot of space.")
+                st.caption("The suffix array answers fastest but stores n "
+                           "integers; the compressed suffix tree is small but "
+                           "pays for it on locate; the r-index is O(r) and far "
+                           "smaller still.")
 
-                # Occurrence density strip along the text. Constrain the parent
-                # column so Streamlit does not upscale the figure (and its fonts).
+                # Occurrence density strip along the text.
                 if res["occ"]:
-                    fig, ax = plt.subplots(figsize=(7.8, 1.7), dpi=120)
-                    ax.hist(res["occ"], bins=120, color="#ff7f0e")
-                    ax.set_yticks([])
-                    ax.set_xlabel("position in text")
-                    ax.set_title("where the pattern occurs", fontsize=10)
-                    fig.tight_layout()
-                    _, mid, _ = st.columns([1, 8, 1])
-                    with mid:
-                        st.pyplot(fig, width="content")
+                    fig = go.Figure(go.Histogram(
+                        x=res["occ"], nbinsx=120, marker_color=PALETTE["occ"],
+                        hovertemplate="pos ≈ %{x}<br>%{y} hits<extra></extra>",
+                    ))
+                    fig.update_layout(
+                        title=dict(text="<b>Where the pattern occurs</b>",
+                                   x=0.5, xanchor="center", font_size=14),
+                        xaxis_title="position in text",
+                        yaxis=dict(showticklabels=False),
+                        template="plotly_white", height=240, bargap=0.02,
+                        margin=dict(l=10, r=10, t=50, b=10),
+                    )
+                    st.plotly_chart(fig, width="stretch")
                     if len(res["occ"]) < res["count"]:
                         st.caption(f"(showing the first {len(res['occ']):,} of "
                                    f"{res['count']:,} positions)")

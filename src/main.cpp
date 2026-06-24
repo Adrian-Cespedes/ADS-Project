@@ -1,5 +1,6 @@
 #include "rindex/r_index.hpp"
 #include "rindex/rlbwt.hpp"
+#include "rindex/suffix_tree.hpp"
 
 #include <chrono>
 #include <cstdint>
@@ -49,11 +50,13 @@ std::string human_bytes(double bytes) {
 int cmd_info(const std::string& path) {
     std::string text = read_file(path);
     ri::RLBWT idx = ri::RLBWT::build(text);
+    ri::SuffixTree st = ri::SuffixTree::build(text);
 
     double ratio_vs_sa  = static_cast<double>(idx.suffix_array_bytes()) /
                           static_cast<double>(idx.rlbwt_bytes());
     double runs_density = static_cast<double>(idx.n) /
                           static_cast<double>(idx.r);
+    uint64_t cst_bytes = st.cst_bytes();
 
     std::cout << "file            : " << path << "\n";
     std::cout << "n (with sentinel): " << idx.n << "\n";
@@ -63,10 +66,15 @@ int cmd_info(const std::string& path) {
     std::cout << "-----------------------------------------------\n";
     std::cout << "suffix array     : " << human_bytes(idx.suffix_array_bytes()) << "\n";
     std::cout << "plain BWT        : " << human_bytes(idx.plain_bwt_bytes()) << "\n";
+    std::cout << "CST (cst_sct3)   : " << human_bytes(cst_bytes) << "\n";
     std::cout << "r-index (RLBWT)  : " << human_bytes(idx.rlbwt_bytes()) << "\n";
     std::cout << "-----------------------------------------------\n";
     std::cout << "r-index is " << std::fixed << std::setprecision(1)
               << ratio_vs_sa << "x smaller than the suffix array\n";
+    std::cout << "r-index is " << std::fixed << std::setprecision(1)
+              << static_cast<double>(cst_bytes) /
+                 static_cast<double>(idx.rlbwt_bytes())
+              << "x smaller than the compressed suffix tree\n";
     return 0;
 }
 
@@ -184,6 +192,55 @@ int cmd_verify_locate(const std::string& path) {
             }
         }
     }
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "checked " << checked << " patterns, " << fails << " mismatches  ->  "
+              << (fails == 0 ? "PASS" : "FAIL") << "\n";
+    return fails == 0 ? 0 : 1;
+}
+
+// Correctness gate for the compressed suffix tree: its count and locate must
+// agree with the naive ground truth, exactly like the r-index does.
+int cmd_verify_st(const std::string& path) {
+    std::string text = read_file(path);
+    ri::SuffixTree st = ri::SuffixTree::build(text);
+
+    std::mt19937_64 rng(7);
+    const int trials = 500;
+    int checked = 0, fails = 0;
+    std::uniform_int_distribution<size_t> len_dist(1, 20);
+
+    auto check = [&](const std::string& pat) {
+        uint64_t a = st.count(pat);
+        uint64_t b = naive_count(text, pat);
+        std::vector<uint64_t> la = st.locate(pat);
+        std::sort(la.begin(), la.end());
+        std::vector<uint64_t> lb = naive_locate(text, pat);
+        ++checked;
+        if (a != b || la != lb) {
+            ++fails;
+            if (fails <= 10)
+                std::cout << "MISMATCH pattern=\"" << pat << "\" cst_count=" << a
+                          << " naive=" << b << " cst_locate=" << la.size()
+                          << " naive_locate=" << lb.size() << "\n";
+        }
+    };
+
+    if (!text.empty()) {
+        for (int t = 0; t < trials; ++t) {
+            size_t len = std::min(len_dist(rng), text.size());
+            std::uniform_int_distribution<size_t> start_dist(0, text.size() - len);
+            check(text.substr(start_dist(rng), len));
+        }
+    }
+    const std::string alpha = "ACGT";
+    std::uniform_int_distribution<size_t> ch(0, alpha.size() - 1);
+    for (int t = 0; t < trials; ++t) {
+        size_t len = len_dist(rng);
+        std::string pat(len, ' ');
+        for (auto& c : pat) c = alpha[ch(rng)];
+        check(pat);
+    }
+
     std::cout << "-----------------------------------------------\n";
     std::cout << "checked " << checked << " patterns, " << fails << " mismatches  ->  "
               << (fails == 0 ? "PASS" : "FAIL") << "\n";
@@ -325,11 +382,13 @@ int cmd_serve(const std::string& path) {
     std::string text = read_file(path);
     std::vector<uint64_t> sa;
     ri::RIndex idx = ri::RIndex::build(text, &sa);
+    ri::SuffixTree st = ri::SuffixTree::build(text);
 
     std::cout << "N " << idx.bwt.n << "\n";
     std::cout << "CHARS " << text.size() << "\n";
     std::cout << "R " << idx.bwt.r << "\n";
     std::cout << "SA_BYTES " << idx.bwt.suffix_array_bytes() << "\n";
+    std::cout << "CST_BYTES " << st.cst_bytes() << "\n";
     std::cout << "RINDEX_BYTES " << idx.bwt.rlbwt_bytes() << "\n";
     std::cout << "READY" << std::endl;
 
@@ -339,6 +398,7 @@ int cmd_serve(const std::string& path) {
         if (pat == "__QUIT__") break;
 
         double ri_count_us = 0, sa_count_us = 0, ri_locate_us = 0, sa_locate_us = 0;
+        double cst_count_us = 0, cst_locate_us = 0;
         uint64_t total = 0;
         std::vector<uint64_t> occ;
 
@@ -361,6 +421,11 @@ int cmd_serve(const std::string& path) {
                 barrier(sink2);
             }
             sa_count_us = us(clock::now() - b0) / REP;
+            // compressed-suffix-tree count (backward search over its CSA)
+            uint64_t sink3 = 0;
+            auto e0 = clock::now();
+            for (int i = 0; i < REP; ++i) { sink3 += st.count(pat); barrier(sink3); }
+            cst_count_us = us(clock::now() - e0) / REP;
 
             uint64_t lo = sa_lower(text, sa, pat), hi = sa_upper(text, sa, pat);
             total = hi - lo;
@@ -376,6 +441,12 @@ int cmd_serve(const std::string& path) {
             for (int i = 0; i < LREP; ++i)
                 occ_sa.assign(sa.begin() + lo, sa.begin() + hi);
             sa_locate_us = us(clock::now() - d0) / LREP;
+            // compressed-suffix-tree locate
+            std::vector<uint64_t> occ_cst;
+            auto f0 = clock::now();
+            for (int i = 0; i < LREP; ++i) occ_cst = st.locate(pat);
+            cst_locate_us = us(clock::now() - f0) / LREP;
+            (void)sink3;
 
             std::sort(occ.begin(), occ.end());
             (void)sink; (void)sink2;
@@ -386,6 +457,8 @@ int cmd_serve(const std::string& path) {
         std::cout << "RI_LOCATE_US " << ri_locate_us << "\n";
         std::cout << "SA_COUNT_US " << sa_count_us << "\n";
         std::cout << "SA_LOCATE_US " << sa_locate_us << "\n";
+        std::cout << "CST_COUNT_US " << cst_count_us << "\n";
+        std::cout << "CST_LOCATE_US " << cst_locate_us << "\n";
         const uint64_t CAP = 200000;  // enough for a histogram; avoids huge prints
         uint64_t shown = std::min<uint64_t>(occ.size(), CAP);
         std::cout << "OCC";
@@ -403,6 +476,7 @@ void usage() {
               << "  rindex locate        <file> <pattern>\n"
               << "  rindex verify        <file>\n"
               << "  rindex verify-locate <file>\n"
+              << "  rindex verify-st     <file>   (compressed suffix tree vs naive)\n"
               << "  rindex bench         <file> [pat_len] [num_queries]\n"
               << "  rindex serve         <file>   (persistent stdin query loop)\n";
 }
@@ -422,6 +496,8 @@ int main(int argc, char** argv) {
         return cmd_verify(argv[2]);
     } else if (cmd == "verify-locate") {
         return cmd_verify_locate(argv[2]);
+    } else if (cmd == "verify-st") {
+        return cmd_verify_st(argv[2]);
     } else if (cmd == "bench") {
         size_t pat_len = (argc >= 4) ? std::stoul(argv[3]) : 32;
         int nq = (argc >= 5) ? std::stoi(argv[4]) : 1000;
