@@ -17,6 +17,70 @@ Suffix Array  →  BWT / FM-index  →  r-index (run-length BWT, O(r) space)
 The BWT of repetitive text collapses into a few long equal-letter runs. We
 store only those `r` runs, not all `n` characters.
 
+## The demo application: a pangenome marker scanner
+
+A pangenome is a collection of near-identical genomes of one organism. Given
+such a collection and a short **marker** (a diagnostic PCR primer, a probe, a
+regulatory motif), a biologist asks: *does this marker still occur across every
+genome, and where?* The r-index answers that over the whole collection in
+kilobytes instead of the hundreds of megabytes a suffix array would need.
+
+The custom web app (`app/`) turns this into a live, visual use case with three
+moments, each of which exercises the data structure:
+
+1. **Space thesis** — grow the collection and watch the suffix array and
+   compressed suffix tree explode while the r-index barely moves.
+2. **Scan a marker** — pick a marker and watch *backward search* run on the live
+   index (the `[sp, ep]` interval shrinking character by character), then locate
+   every occurrence.
+3. **Where it binds, and what it costs** — a per-genome map of the hits, a
+   conservation profile, and a head-to-head of the three structures (same
+   answer, very different space and query cost).
+
+### Original contribution — approximate (k-mismatch) marker search
+
+Real primers must tolerate the mutations that accumulate in a variant's binding
+site: a primer designed on the original genome may silently fail on a later
+variant. The exact index cannot answer *"does this marker still bind if we allow
+k mismatches?"* — so we add a layer that does, on top of the r-index:
+
+- Split the pattern into `k+1` disjoint seeds. By the **pigeonhole principle**,
+  any occurrence with at most `k` mismatches leaves at least one seed matching
+  *exactly*.
+- Locate each seed with the r-index (its cheap, `O(r)`-space operation), turn
+  every seed hit into a candidate window, and verify it against the text in
+  `O(m)`.
+- Aggregate per genome into a **conservation profile**: the fraction of the
+  collection where the marker binds at 0, 1, 2 mismatches.
+
+This leverages the r-index's strength (tiny-space exact `locate`) to build a
+mismatch-tolerant search it did not originally have. Correctness is validated
+against a naive Hamming scan:
+
+```sh
+./build/rindex verify-approx data/demo_pangenome.txt   # PASS
+```
+
+### Run it
+
+```sh
+# 1. build the engine (see Build below), then generate the bundled demo corpus
+python scripts/gen_demo_corpus.py          # data/demo_pangenome.txt (+ .bounds)
+
+# 2. launch the app  ->  http://127.0.0.1:8000
+scripts/run_app.sh
+```
+
+For the real numbers, fetch actual genomes once and point the app at them:
+
+```sh
+scripts/setup_demo.sh 300                   # fetch + build data/sars.txt
+scripts/run_app.sh data/sars.txt
+```
+
+A scan can be deep-linked for the talk/video: `?q=<sequence>&k=<0|1|2>` pre-fills
+and auto-runs, e.g. `http://127.0.0.1:8000/?q=GACCCCAAAATCAGCGAAAT&k=1`.
+
 ## Quick start
 
 Clone the dependency, build, generate a corpus, and query:
@@ -92,6 +156,7 @@ python scripts/gen_data.py data/corpus.txt 5000 200 0.01
 # Stress-test correctness against a naive baseline
 ./build/rindex verify        data/corpus.txt   # count
 ./build/rindex verify-locate data/corpus.txt   # locate (full position sets)
+./build/rindex verify-approx data/corpus.txt   # k-mismatch search (the contribution)
 
 # Benchmark (build once, time count/locate separately)
 ./build/rindex bench data/corpus.txt 32 1000
@@ -102,22 +167,19 @@ python scripts/bench.py        # writes bench/*.csv and bench/*.png
 
 ## Live demo
 
-Interactive Streamlit app driven by the real C++ engine. Three tabs: space
-explosion, backward search step by step, and a query at scale that pits the
-r-index against a classic suffix array live (same answers, very different
-space). Tab 3 builds both structures once via the `serve` command and keeps
-them in memory, so changing the pattern reruns the query without rebuilding.
+The primary demo is the custom web app described in
+[The demo application](#the-demo-application-a-pangenome-marker-scanner) above
+(`scripts/run_app.sh`). It is a thin FastAPI wrapper (`app/`) over the C++
+`serve` process, so the r-index, suffix array and compressed suffix tree are
+built once and every query runs on the live structures.
+
+A legacy Streamlit app (`scripts/demo_app.py`) is kept for reference:
 
 ```sh
 python scripts/gen_space_demo.py     # precompute slider data (once)
-python scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001   # tab 3 corpus (3 MB)
-streamlit run scripts/demo_app.py    # launch the app
+python scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001   # a small corpus
+streamlit run scripts/demo_app.py    # launch the legacy app
 ```
-
-Tab 3 prefers `data/sars1000.txt` (real genomes, see below) if present, and
-otherwise falls back to `data/demo_corpus.txt`. You can point it at any file. It
-compares the r-index, a classic suffix array, and a compressed suffix tree side
-by side (build, count, locate, and size).
 
 Safety net for the talk: pre-rendered animations (no server needed).
 
@@ -216,6 +278,10 @@ See `bench/A_space_vs_n.png` and `bench/B_space_vs_divergence.png`.
 - [x] **M3 — locate.** Suffix-array sampling at run boundaries (the "toehold")
       + the `phi` function to enumerate every occurrence, in O(r) space.
       Validated against a naive baseline (`rindex verify-locate`).
+- [x] **M4 — approximate search (contribution).** k-mismatch marker search via
+      pigeonhole seeding + verification over the r-index, surfaced as a
+      per-genome conservation profile. Validated (`rindex verify-approx`).
+- [ ] (later) Indels in approximate search (gapped verification).
 - [ ] (later) Nishimoto–Tabei move structure for O(1) LF (cache-efficient).
 - [ ] (later) Serialize the index to disk (build once, query many times).
 
@@ -223,8 +289,11 @@ See `bench/A_space_vs_n.png` and `bench/B_space_vs_divergence.png`.
 
 ```
 include/rindex/   r-index data structures (the project's own work)
-src/main.cpp      CLI: info / count / locate / verify / bench
-scripts/          test-data generator + benchmark driver
+src/main.cpp      CLI: info / count / locate / verify / verify-approx / serve
+app/              custom web UI: FastAPI backend + static frontend
+scripts/          data generators, benchmark driver, run/setup helpers
+data/             corpora (+ .bounds sidecars) and markers.json
 bench/            benchmark results (CSV) and plots (PNG/SVG)
+docs/DECISIONS.md design decisions and the rubric/originality rationale
 vendor/sdsl-lite  header-only SDSL dependency
 ```

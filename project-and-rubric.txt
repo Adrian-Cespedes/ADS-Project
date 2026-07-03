@@ -1,0 +1,65 @@
+CS3014 - Estructura de Datos Avanzados
+
+Final Project 2026-1
+Luciano A. Romero Calla
+Jun 17, 2026
+
+1 Description and Tasks
+The final project topic is free, as was mentioned in the last couple of lectures. You should be able
+to present a problem that requires implementing and applying at least one data structure. The
+data structures to be considered are not limited to those presented in the lectures. The project
+should include a visual component for a video demo.
+The problem should not be trivial, like a Codeforces problem; it should be an application in
+a real-world problem (like 3D content similarity search engine, is like a Google before IA, but
+for each results it can display a 3D interface showing a graph with a screenshot of the nearest
+web pages similar in content, this could be a new way to navigate in a VR enviroment). Another
+possible direction could be a comparison study of different data structures or implementations,
+showing the results for a complete set of experiments (like, for instance, a complete extension of
+the soft heap project by showing all heaps’ performance; this is not valid for the final project,
+choose another topic).
+2 Deliverables and Submission
+The deliverables for this project are the following:
+1. The GitHub project for your code. Don’t forget to add a README file that presents
+your project, lists the required dependencies, explains how to build and run it, includes a
+short description, and lists the authors.
+2. Prepare a short presentation showing your project. The presentation will be 15 minutes;
+use the time wisely and highlight your project’s best features.
+3. Prepare a demo video showing the execution of your project.
+4. You should submit a short PDF report (2 to 3 pages, LaTeX), where you describe
+your work, experiments, results, and the contributions of each member, and the link to
+the GitHub repository, demo video, and presentation.
+5. First deadline, progress submission (required for the final presentation) next Friday,
+June 26, at 23:59 hrs. It should be a draft of your project showing the current state and
+pending tasks.
+6. The project submission will be available on Canvas, with a deadline of Friday, July 10,
+at 00:00 hrs. You should submit the PDF report with the required links.
+7. The presentation will be on Friday, July 10, at 13:00 hrs in room M1001.
+8. You can find the grading rubric on Canvas.
+o
+
+
+
+1. Calidad de los entregables
+
+Criterio,Nivel 1 (Nota: 0 - 5),Nivel 2 (Nota: 5 - 10.5),Nivel 3 (Nota: 10.5 - 13),Nivel 4 (Nota: 13 - 16.5),Nivel 5 (Nota: 16.5 - 20)
+"Cumplimiento de los Objetivos / Calidad de la implementación solución, propuesta",Failed (4)Ninguno de los objetivos se cumplió.No hay implementación ni experimentos.,"Failed (7)Los objetivos sólo se cumplieron parcialmente, no cubriendo siquiera el mínimo detalle del tema.Se ha producido una implementación parcial que sólo puede utilizarse con un esfuerzo considerable.","Satisfactory (8)Rendimiento aceptable con deficiencias significativas. Un logro que cumple con el estándar mínimo a pesar de las deficiencias.Los objetivos sólo se cumplieron parcialmente, cubriendo sólo el minimo imprescindible del tema.Se ha elaborado una implementación funcional de los aspectos fundamentales que puede utilizarse con un minimo esfuerzo.","Very good (9)Un rendimiento excepcional con pequeñas deficiencias. Un logro que supera ampliamente cualquier expectativa de alto nivel.Se han conseguido resultados muy buenos y novedosos, cubriendo y en algunos casos incluso superando todo lo esperado.Se ha producido una implementación completa y debidamente probada que puede utilizarse sin esfuerzo.",Excellent (10)Un rendimiento excepcional sin defectos. Un logro particularmente sobresaliente.Resultados buenos y novedosos que superan claramente las expectativas. Los resultados podrian publicarse en un congreso científico.La implementación es completa y de excelente calidad con alta cobertura de pruebas y documentación.
+
+
+2. Originalidad del contenido
+
+Criterio,0 puntos,0.5 puntos,1 punto,1.5 puntos,2 puntos
+Nivel de ideas propias agregadas,No hay ideas añadidas.,Las ideas se basan en gran medida en trabajos existentes y la ejecución/formulación es incompleta.,Las ideas se basan principalmente en trabajos existentes con pequeñas modificaciones o ampliaciones.,La aportación original con aspectos nuevos y útiles que antes no habían sido considerados.,"Aportaciones originales que introducen aspectos nuevos, formalizadas de forma que permitan futuras ampliaciones."
+
+
+3. entendimiento tipográficos
+
+Criterio,0.5 puntos,1.5 puntos,2 puntos,3 puntos,4 puntos
+"Algoritos, estructura de datos, conceptos matemáticos, rigor, diseño de conceptos y principios",Los conceptos no fueron estudiados adecuadamente.,Conceptos y métodos aplicados incorrectamente.,"Los conceptos básicos fueron parcialmente aprendidos, aplicados y explicados, pero se encontraron algunas inconsistencias.","Todos los conceptos básicos y avanzados fueron aprendidos, aplicados y explicados correctamente.",Los conocimientos adquiridos y demostrados a lo largo del proyecto superaron las expectativas del mismo.
+Independencia en aprender nuevos conceptos y técnicas,El trabajo necesitó ayuda constante para llevarse a cabo.,El trabajo necesitó ayuda constante para llevarse a cabo.,"El trabajo se realizó con cierto grado de independencia, pero se requirió una cantidad considerable de ayuda.","El estudiante realiza el trabajo por su cuenta, recurriendo ayuda sólo cuando es necesario.",El estudiante realizó un excelente trabajo independiente.
+
+
+4. presentacion
+
+Criterio,0.5 puntos,1.5 puntos,2 puntos,3 puntos,4 puntos
+"Calidad de las diapositivas y o material de soporte, el discurso (supports story, claridad, terminología, tiempo) / Tiempos, calidad y completitud de la estructura",No hay presentación.No hay presentación.,"Las diapositivas contienen algún tipo de estructura, pero su contenido es de baja calidad (es decir, poco claro, faltan resultados, diapositivas incompletas, errores tipográficos, solo fragmentos de texto...).La presentación es incompleta y le faltan algunos de los elementos estándar de una presentación cientifica (es decir, motivación, problema abordado, trabajo relacionado, solución, evaluación/análisis, conclusiones).","Las diapositivas tienen una estructura satisfactoria y transmiten parcialmente una historia coherente, pero su calidad es limitada. El discurso está ligeramente desalineado con las diapositivas.La presentación contiene los elementos estándar de una presentación cientifica (es decir, motivación, problema abordado, trabajo relacionado, solución, evaluación/análisis, conclusiones), pero el nivel de detalle no es adecuado (es decir, es difícil identificar qué se hizo, cómo se hizo y por qué).",Las diapositivas y el discurso son muy claros y el ritmo de la presentación fue muy adecuado. El discurso va más allá del contenido de las diapositivas.La presentación ofrece una muy buena visión general de todo el trabajo que se realizó.,"Las diapositivas fueron particularmente buenas, claras y originales y proporcionan un recurso complementario realmente útil al discurso en si.La presentación ofrece una muy buena visión general de todo el trabajo que se realizó, las limitaciones y las posibles continuaciones del trabajo."
+Habilidad para responder preguntas,No hubo tiempo para preguntas.,"La mayoría de las preguntas planteadas no recibieron respuesta satisfactoria (es decir, la respuesta no estaba relacionada, era confusa o inexacta).","La mitad de las preguntas fueron respondidas exitosamente (es decir, claras y precisas).","Todas las preguntas fueron respondidas con una respuesta muy concisa y sólida, respaldada por resultados.","Las respuestas a todas las preguntas fueron particularmente buenas, mostrando un conocimiento profundo, nuevas ideas y un juicio científico de alta calidad."

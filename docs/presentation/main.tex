@@ -1,0 +1,490 @@
+% =====================================================================
+%  The r-index - ADS Final Presentation
+%  Compile with: tectonic main.tex   (or pdflatex, twice for refs)
+%
+%  Assets:
+%    application.pdf        (the genome-sequencing applications slide, in this dir)
+%    figs/space_vs_genomes.pdf, figs/r_vs_genomes.pdf, figs/conservation.pdf
+%                           (run: python gen_plots.py)
+%    logos.png              (optional; uncomment in \customtitlepage if present)
+% =====================================================================
+\documentclass[aspectratio=169,10pt]{beamer}
+
+% -------- Packages --------
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\renewcommand{\familydefault}{\sfdefault}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes,calc,fit,backgrounds,decorations.pathreplacing}
+\tikzset{
+  romanfont/.style={
+    execute at begin picture={\renewcommand{\familydefault}{\rmdefault}\rmfamily}
+  }
+}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{array}
+\usepackage{listings}
+
+% =====================================================================
+%  COLORS
+% =====================================================================
+\definecolor{utecblack}{HTML}{000000}
+\definecolor{utecnavy}{HTML}{143972}
+\definecolor{uteccyan}{HTML}{00B0F0}
+\definecolor{uteclight}{HTML}{81BFE8}
+\definecolor{utecgray}{HTML}{5F5F5F}
+\definecolor{utecbggray}{HTML}{D9D9D9}
+\definecolor{codebg}{HTML}{F4F4F4}
+
+% -------- The three structures (match the app) --------
+\definecolor{saCol}{HTML}{4C78A8}   \definecolor{saTint}{HTML}{E7EEF6}
+\definecolor{cstCol}{HTML}{F58518}  \definecolor{cstTint}{HTML}{FCEEDD}
+\definecolor{riCol}{HTML}{54A24B}   \definecolor{riTint}{HTML}{E7F2E5}
+\definecolor{riDeep}{HTML}{2E7D46}  % green frametitle bar for the core sections
+\definecolor{occCol}{HTML}{E45756}
+
+% -------- Takeaway cream --------
+\definecolor{takeBG}{HTML}{FBF1D5}
+
+% -------- Executive-summary palette --------
+\definecolor{obsLabel}{HTML}{2E5C8A}   \definecolor{obsBG}{HTML}{EEF1F8}
+\definecolor{probLabel}{HTML}{B22222}  \definecolor{probBG}{HTML}{FBECEC}
+\definecolor{goalLabel}{HTML}{B8860B}  \definecolor{goalBG}{HTML}{FBF5DE}
+\definecolor{ideaLabel}{HTML}{2E8B8B}  \definecolor{ideaBG}{HTML}{E6F2F1}
+
+\usepackage{tcolorbox}
+\tcbuselibrary{skins}
+
+\newcommand{\execblock}[3]{%
+  \begin{tcolorbox}[colback=#2, colframe=#2, boxrule=0pt, arc=0pt, outer arc=0pt,
+    left=6pt, right=6pt, top=4pt, bottom=4pt, boxsep=2pt, enhanced, sharp corners]
+  \color{black}#3
+  \end{tcolorbox}\vspace{-2pt}}
+
+\newcommand{\takeaway}[1]{%
+  \begin{tcolorbox}[enhanced, sharp corners, width=\textwidth,
+    colback=takeBG, colframe=takeBG, boxrule=0pt,
+    left=10pt, right=10pt, top=6pt, bottom=6pt, halign=center]
+    \large #1
+  \end{tcolorbox}}
+\newcommand{\hl}[2]{\textbf{\color{#1}#2}}
+
+% =====================================================================
+%  THEME
+% =====================================================================
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=black,bg=white}
+\setbeamercolor{structure}{fg=utecnavy}
+\setbeamercolor{frametitle}{fg=white,bg=utecnavy}
+\setbeamercolor{footlinecol}{fg=white,bg=utecnavy}
+\setbeamercolor{title}{fg=white}
+\setbeamercolor{itemize item}{fg=utecnavy}
+\setbeamercolor{itemize subitem}{fg=uteccyan}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamerfont{title}{series=\bfseries,size=\huge}
+\setbeamerfont{footline}{size=\scriptsize}
+\setbeamertemplate{itemize item}{\raisebox{0.25ex}{\scriptsize$\blacksquare$}}
+\setbeamertemplate{itemize subitem}{\raisebox{0.25ex}{\scriptsize$\blacksquare$}}
+
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip%
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.2ex,leftskip=0.4cm]{frametitle}%
+    \strut\insertframetitle\strut%
+  \end{beamercolorbox}%
+  \vspace{0.3cm}%
+}
+\setbeamertemplate{footline}{%
+  \leavevmode%
+  \hbox{%
+    \begin{beamercolorbox}[wd=0.08\paperwidth,ht=2.4ex,dp=1ex,center]{footlinecol}%
+      \usebeamerfont{footline}\color{white}\insertframenumber%
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=0.92\paperwidth,ht=2.4ex,dp=1ex,right,rightskip=0.4cm]{footlinecol}%
+      \usebeamerfont{footline}\color{white}CS -- Advanced Data Structures -- UTEC%
+    \end{beamercolorbox}%
+  }%
+}
+
+% =====================================================================
+%  OUTLINE
+% =====================================================================
+\newcommand{\outlineitem}[2]{%
+  \ifnum#1=1\relax
+    \tikz\node[fill=uteccyan,text=white,minimum width=0.85\paperwidth,
+               minimum height=0.7cm,inner sep=6pt,anchor=west]{\textbf{#2}};
+  \else
+    \tikz\node[fill=utecbggray,text=black,minimum width=0.85\paperwidth,
+               minimum height=0.7cm,inner sep=6pt,anchor=west]{#2};
+  \fi\\[0.15cm]
+}
+\newcommand{\outlineslide}[1]{%
+  \begin{frame}{Outline}
+    \vspace{0.2cm}
+    \begin{center}
+    \outlineitem{\ifnum#1=1 1\else 0\fi}{Introduction}
+    \outlineitem{\ifnum#1=2 1\else 0\fi}{Background \& Related Work}
+    \outlineitem{\ifnum#1=3 1\else 0\fi}{R-Index}
+    \outlineitem{\ifnum#1=4 1\else 0\fi}{Evaluation \& Results}
+    \outlineitem{\ifnum#1=5 1\else 0\fi}{Approximate Search}
+    \outlineitem{\ifnum#1=6 1\else 0\fi}{Conclusions}
+    \end{center}
+  \end{frame}
+}
+
+% =====================================================================
+%  TITLE PAGE
+% =====================================================================
+\newcommand{\customtitlepage}{%
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \fill[utecnavy] (current page.north west) rectangle ([yshift=-3cm]current page.north east);
+    \node[anchor=north,text=white,font=\bfseries\Huge, text width=12cm, align=center]
+      at ([yshift=-1.1cm]current page.north) {\inserttitle};
+    \node[anchor=east,text=black,font=\bfseries\large, text width=10cm, align=right]
+      at ([xshift=-1cm,yshift=-3.7cm]current page.north east) {\insertsubtitle};
+    \node[anchor=east,text=black,font=\normalsize,align=right]
+      at ([xshift=-1cm,yshift=-6.6cm]current page.north east)
+      {Lucas Carranza\\[-1pt]
+       {\scriptsize\textcolor{blue}{\texttt{lucas.carranza@utec.edu.pe}}}\\[3pt]
+       Adrian Cespedes\\[-1pt]
+       {\scriptsize\textcolor{blue}{\texttt{adrian.cespedes@utec.edu.pe}}}\\[10pt]
+       Professor: Luciano Romero Calla\\[-1pt]
+       {\scriptsize\textcolor{blue}{\texttt{lromero@utec.edu.pe}}}\\[10pt]
+       Advanced Data Structures\\[6pt]
+       \today};
+    % Drop a logo in and uncomment:
+    % \node[anchor=south west]
+    %   at ([xshift=1cm,yshift=1cm]current page.south west)
+    %   {\includegraphics[width=6cm]{logos.png}};
+  \end{tikzpicture}
+\end{frame}}
+
+% =====================================================================
+\title{The r-index}
+\subtitle{Pattern search in compressed space for genomic collections}
+\author{Lucas Carranza, Adrian Cespedes}
+\institute{Universidad de Ingenier\'ia y Tecnolog\'ia -- UTEC}
+\date{\today}
+% =====================================================================
+\begin{document}
+
+\customtitlepage
+
+% =====================================================================
+%  1.  INTRODUCTION
+% =====================================================================
+\outlineslide{1}
+
+% --- the "perfect" applications slide: full-width image, white title ---
+\setbeamercolor{frametitle}{fg=utecnavy,bg=white}
+\begin{frame}{Reading genomes is everywhere}
+\vspace{-0.44cm}
+\makebox[\linewidth][c]{\includegraphics[width=\paperwidth]{application.pdf}}
+\end{frame}
+\setbeamercolor{frametitle}{fg=white,bg=utecnavy}
+
+% --- context: a genome is a huge string. no prose. ---
+\begin{frame}[plain]
+  \begin{tikzpicture}[remember picture,overlay]
+    \node[anchor=north west, text width=\paperwidth, align=justify, inner sep=0pt,
+          font=\ttfamily\Large, text=utecnavy]
+      at ([xshift=0.7cm,yshift=-0.9cm]current page.north west)
+      {\begin{minipage}{0.92\paperwidth}\setlength{\baselineskip}{1.9em}
+       ATGAGTGATCACGAACAAACTTGGTCTGACAGCCGAGGCTTATCGCAGGTAA
+       ACGTTAGCTGACCGATTACGAACGGTTAACGCTAGGCATTGACCGATAACGT
+       TTGGCACGAACAAACGGATCCTAGCGATCGATCGGCTAACGTACGTTAGCTG
+       ACCGATTACGAACGGTTAACGGCATTGACCGATAACGTTTGGCACGAACAAA
+       CTGACAGCCGAGGCTTATCGCAGGTAACGTTAGCTGACCGATTACGAACGGT
+       TAACGCTAGGCATTGACCGATAACGTTTGGCACGAACAAACGGATCCTAGCG
+       ATCGATCGGCTAACGTACGTTAGCTGACCGATTACGAACGGTTAACGGCATT
+       \end{minipage}};
+    \node[anchor=south east, font=\Large\bfseries, text=utecgray]
+      at ([xshift=-0.9cm,yshift=1.0cm]current page.south east)
+      {$\approx 3 \times 10^{9}$ bases, one human genome};
+  \end{tikzpicture}
+\end{frame}
+
+% --- the problem + the challenge ---
+\begin{frame}{The problem}
+  \footnotesize
+  \execblock{obsLabel}{obsBG}{%
+    \textcolor{obsLabel}{\textbf{\underline{Observation:}}}
+    We no longer store one genome, but \textbf{thousands of near-identical} ones
+    -- a \textcolor{obsLabel}{\textbf{pangenome}} -- and we search patterns across all of them.}
+  \execblock{probLabel}{probBG}{%
+    \textcolor{probLabel}{\textbf{\underline{Problem:}}}
+    A classic full-text index over such a collection needs
+    \textcolor{probLabel}{\textbf{space proportional to its length}} -- hundreds of megabytes and growing.}
+  \vspace{0.35cm}
+  \takeaway{The collection is \hl{obsLabel}{huge}, yet almost entirely \hl{riDeep}{repetition}.\\Can the index cost the repetition, not the length?}
+\end{frame}
+
+% =====================================================================
+%  2.  BACKGROUND & RELATED WORK
+% =====================================================================
+\outlineslide{2}
+
+\begin{frame}{Suffix array}
+  \begin{columns}[T]
+    \column{0.54\textwidth}
+      \textbf{\color{utecnavy}Sort every suffix; search a pattern by binary search.}
+      \vskip1.0em
+      \begin{itemize}\setlength{\itemsep}{0.7em}
+        \item Occurrences of a pattern form one contiguous range.
+        \item Stores \textbf{$n$ integers} -- $8n$ bytes.
+      \end{itemize}
+    \column{0.46\textwidth}
+      \centering\scriptsize
+      \renewcommand{\arraystretch}{1.15}
+      \begin{tabular}{@{}r l@{}}
+        \toprule
+        \color{utecnavy}\textbf{SA} & \color{utecnavy}\textbf{sorted suffix} \\
+        \midrule
+        \rowcolor{saTint} 6 & \texttt{\$} \\
+        5 & \texttt{a\$} \\
+        \rowcolor{saTint} 3 & \texttt{ana\$} \\
+        1 & \texttt{anana\$} \\
+        \rowcolor{saTint} 0 & \texttt{banana\$} \\
+        4 & \texttt{na\$} \\
+        \rowcolor{saTint} 2 & \texttt{nana\$} \\
+        \bottomrule
+      \end{tabular}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Compressed suffix tree}
+  \textbf{\color{utecnavy}A suffix tree in compressed space: search plus tree navigation.}
+  \vskip1.1em
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item Adds parent / child / suffix-link operations on top of the index.
+    \item Still scales with the text length $n$, and pays for it on locate.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The wall}
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item Both grow with \textbf{$n$}, the total length of the collection.
+    \item But a pangenome is \textbf{thousands of near-identical} genomes: almost all of it is repetition.
+  \end{itemize}
+  \vspace{0.6cm}
+  \takeaway{Stop paying for \hl{utecnavy}{length}. Pay for \hl{riDeep}{repetition} instead.}
+\end{frame}
+
+\begin{frame}{Related work}
+  \scriptsize
+  \renewcommand{\arraystretch}{1.7}
+  \begin{tabular}{@{}>{\leavevmode\color{utecnavy}\bfseries}m{3.5cm} m{9.3cm}@{}}
+    \toprule
+    \color{utecnavy}\textbf{Work} & \color{utecnavy}\textbf{Idea} \\
+    \midrule
+    Ferragina \& Manzini 2000 & FM-index: search over the Burrows--Wheeler transform. \\
+    \rowcolor{uteclight!20}
+    Sadakane 2007 & Compressed suffix tree over a compressed suffix array. \\
+    Gagie, Navarro \& Prezza 2020 & \textbf{r-index}: space in $O(r)$, the number of BWT runs. \\
+    \bottomrule
+  \end{tabular}
+  \vskip2em
+  \footnotesize
+  \textcolor{utecnavy}{\textbf{This project:}} implement the r-index, compare it head to head, and extend it to mismatch-tolerant search.
+\end{frame}
+
+% =====================================================================
+%  3.  R-INDEX
+% =====================================================================
+\setbeamercolor{frametitle}{fg=white,bg=riDeep}
+\outlineslide{3}
+
+\begin{frame}{The Burrows--Wheeler transform collapses into runs}
+  \begin{center}
+  \begin{tikzpicture}[romanfont, font=\small,
+      cell/.style={minimum width=0.52cm,minimum height=0.6cm,draw=utecgray!40,inner sep=0pt,font=\ttfamily},
+      run/.style={rounded corners=2pt}]
+    \foreach \c/\i in {a/0,a/1,a/2,a/3,c/4,c/5,g/6,g/7,g/8,t/9,t/10,{\$}/11} {
+      \node[cell] (n\i) at (\i*0.52,0) {\c};
+    }
+    \begin{scope}[on background layer]
+      \fill[riTint,run] (n0.north west) rectangle (n3.south east);
+      \fill[cstTint,run] (n4.north west) rectangle (n5.south east);
+      \fill[riTint,run] (n6.north west) rectangle (n8.south east);
+      \fill[cstTint,run] (n9.north west) rectangle (n10.south east);
+      \fill[saTint,run]  (n11.north west) rectangle (n11.south east);
+    \end{scope}
+    \draw[decorate,decoration={brace,amplitude=5pt},riDeep,thick]
+      ([yshift=8pt]n0.north west) -- ([yshift=8pt]n11.north east)
+      node[midway,above=6pt,font=\small\bfseries\color{riDeep}]{$r$ runs, not $n$ characters};
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.5cm}
+  \takeaway{Repetitive text $\Rightarrow$ few long runs. The r-index stores the \hl{riDeep}{$r$ runs}, so $r \ll n$.}
+\end{frame}
+
+\begin{frame}{Store only the runs}
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item Keep the run heads and lengths of the BWT, plus a few samples.
+    \item Space becomes \textbf{$O(r)$} -- independent of the text length $n$.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Count: backward search}
+  \small Read the pattern \textbf{right to left}; an interval $[sp,ep]$ shrinks to the matches.
+  \vspace{0.35cm}
+  \begin{center}
+  \begin{tikzpicture}[romanfont, font=\footnotesize,
+      bar/.style={draw=riDeep,fill=riTint,minimum height=0.55cm},
+      lbl/.style={font=\ttfamily\small\color{utecnavy}}]
+    \node[lbl] at (-1.9,0)    {read \texttt{C}};
+    \node[bar,minimum width=8.0cm,anchor=west] at (0,0) {};
+    \node[lbl] at (-1.9,-0.9)  {read \texttt{AC}};
+    \node[bar,minimum width=3.0cm,anchor=west] at (2.2,-0.9) {};
+    \node[lbl] at (-1.9,-1.8)  {read \texttt{GAC}};
+    \node[bar,minimum width=0.9cm,anchor=west] at (3.4,-1.8) {\color{riDeep}\bfseries 3};
+    \draw[utecgray] (0,0.45) -- (0,-2.2);
+    \draw[utecgray] (8,0.45) -- (8,-2.2);
+    \node[font=\scriptsize\color{utecgray}] at (0,0.7) {0};
+    \node[font=\scriptsize\color{utecgray}] at (8,0.7) {$n$};
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.2cm}
+  \takeaway{Each step is a rank over the runs. The answer is \hl{riDeep}{$ep - sp + 1$}.}
+\end{frame}
+
+\begin{frame}{Locate: one foothold, then walk}
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item Samples at the $2r$ run boundaries carry \textbf{one known position} through the search.
+    \item The function $\phi$ recovers every other occurrence from those $r$ samples.
+  \end{itemize}
+  \vspace{0.5cm}
+  \takeaway{Count \emph{and} locate in \hl{riDeep}{$O(r)$} space.}
+\end{frame}
+
+% =====================================================================
+%  4.  EVALUATION & RESULTS
+% =====================================================================
+\setbeamercolor{frametitle}{fg=white,bg=utecnavy}
+\outlineslide{4}
+
+\begin{frame}{Index size vs. collection}
+  \vspace{-0.1cm}
+  \begin{center}
+    \includegraphics[height=0.66\textheight]{figs/space_vs_genomes.pdf}
+  \end{center}
+  \vspace{-0.1cm}
+  \takeaway{The suffix array and CST explode with the collection; the r-index \hl{riDeep}{barely moves}.}
+\end{frame}
+
+\begin{frame}{Why: $r$ grows slowly}
+  \vspace{-0.1cm}
+  \begin{center}
+    \includegraphics[height=0.66\textheight]{figs/r_vs_genomes.pdf}
+  \end{center}
+  \vspace{-0.1cm}
+  \takeaway{Adding near-identical genomes grows \hl{utecgray}{$n$} fast, but \hl{riDeep}{$r$} slowly.}
+\end{frame}
+
+\begin{frame}{On real genomes}
+  \vspace{0.3cm}
+  \begin{columns}[t]
+    \column{0.32\textwidth}\centering
+      {\color{utecnavy}\fontsize{40}{42}\selectfont\textbf{1000}}\\[6pt]
+      {\footnotesize SARS-CoV-2 genomes ($\sim$30 M bases)}
+    \column{0.32\textwidth}\centering
+      {\color{riDeep}\fontsize{40}{42}\selectfont\textbf{427$\times$}}\\[6pt]
+      {\footnotesize smaller than the suffix array}
+    \column{0.32\textwidth}\centering
+      {\color{riDeep}\fontsize{40}{42}\selectfont\textbf{544 KB}}\\[6pt]
+      {\footnotesize r-index vs. 227 MB suffix array}
+  \end{columns}
+  \vspace{0.7cm}
+  \takeaway{Same answers as the suffix array, in \hl{riDeep}{a thousandth} of the space.}
+\end{frame}
+
+% =====================================================================
+%  5.  APPROXIMATE SEARCH  (contribution)
+% =====================================================================
+\setbeamercolor{frametitle}{fg=white,bg=riDeep}
+\outlineslide{5}
+
+\begin{frame}{The question exact search cannot answer}
+  \begin{itemize}\setlength{\itemsep}{0.9em}
+    \item A diagnostic primer must still bind when the target \textbf{mutates}.
+    \item Exact search misses a variant with a single changed base.
+  \end{itemize}
+  \vspace{0.5cm}
+  \takeaway{Does this marker still match \hl{riDeep}{allowing $k$ mismatches}, across the whole collection?}
+\end{frame}
+
+\begin{frame}{Pigeonhole seeding}
+  \small Split the pattern into \textbf{$k+1$} pieces. With at most $k$ mismatches, \textbf{one piece stays exact}.
+  \vspace{0.5cm}
+  \begin{center}
+  \begin{tikzpicture}[romanfont, font=\footnotesize,
+      seed/.style={draw=utecgray,minimum width=2.7cm,minimum height=0.7cm,font=\ttfamily},
+      good/.style={draw=riDeep,fill=riTint,very thick},
+      bad/.style={draw=utecgray!60,fill=white}]
+    \node[seed,bad] (a) at (0,0) {GACCCC};
+    \node[seed,good] (b) at (2.72,0) {AAATCA};
+    \node[seed,bad] (c) at (5.44,0) {GCGAAT};
+    \node[font=\scriptsize\color{occCol}] at (a.south) [below=2pt] {mismatch};
+    \node[font=\scriptsize\color{riDeep}\bfseries] at (b.south) [below=2pt] {exact seed};
+    \node[font=\scriptsize\color{occCol}] at (c.south) [below=2pt] {mismatch};
+    \node[right=0.8cm of c, align=left, font=\footnotesize\color{utecnavy}] (v)
+      {\textbf{locate} the exact seed\\(cheap, $O(r)$)\\\textbf{verify} the window};
+    \draw[-{Latex[length=2mm]},thick,riDeep] (c.east) -- (v.west);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.3cm}
+  \takeaway{Reuse the r-index's cheap \hl{riDeep}{locate} to build mismatch-tolerant search.}
+\end{frame}
+
+\begin{frame}{Conservation across the collection}
+  \vspace{-0.1cm}
+  \begin{center}
+    \includegraphics[height=0.64\textheight]{figs/conservation.pdf}
+  \end{center}
+  \vspace{-0.15cm}
+  \takeaway{A primer that binds \hl{saCol}{129} genomes exactly binds \hl{riDeep}{148 of 150} within one mismatch.}
+\end{frame}
+
+% =====================================================================
+%  6.  CONCLUSIONS
+% =====================================================================
+\setbeamercolor{frametitle}{fg=white,bg=utecnavy}
+\outlineslide{6}
+
+\begin{frame}{Conclusions}
+  \execblock{ideaLabel}{ideaBG}{%
+    \textcolor{ideaLabel}{\textbf{\underline{Conclusion 1:}}}
+    On repetitive collections the r-index answers the same queries in
+    \textcolor{ideaLabel}{\textbf{space proportional to $r$}}, not $n$.}
+  \execblock{ideaLabel}{ideaBG}{%
+    \textcolor{ideaLabel}{\textbf{\underline{Conclusion 2:}}}
+    Head to head on real genomes, it is
+    \textcolor{ideaLabel}{\textbf{orders of magnitude smaller}} than a suffix array or CST.}
+  \execblock{ideaLabel}{ideaBG}{%
+    \textcolor{ideaLabel}{\textbf{\underline{Conclusion 3:}}}
+    Pigeonhole seeding turns it into a
+    \textcolor{ideaLabel}{\textbf{mismatch-tolerant marker scanner}}.}
+  \vspace{0.2cm}
+  \takeaway{Pay for \hl{riDeep}{repetition}, not length -- and still ask \hl{riDeep}{richer questions}.}
+\end{frame}
+
+% =====================================================================
+%  REFERENCES
+% =====================================================================
+\begin{frame}{References}
+  \scriptsize
+  \begin{thebibliography}{99}
+    \bibitem{bwt1994} Burrows, M., \& Wheeler, D. (1994). A block-sorting lossless data compression algorithm. \textit{DEC SRC Research Report 124}.
+    \bibitem{fm2000} Ferragina, P., \& Manzini, G. (2000). Opportunistic data structures with applications. \textit{FOCS}.
+    \bibitem{sadakane2007} Sadakane, K. (2007). Compressed suffix trees with full functionality. \textit{Theory of Computing Systems}.
+    \bibitem{gnp2020} Gagie, T., Navarro, G., \& Prezza, N. (2020). Fully functional suffix trees and optimal text searching in BWT-runs bounded space. \textit{Journal of the ACM}, 67(1).
+    \bibitem{sdsl} Gog, S., Beller, T., Moffat, A., \& Petri, M. (2014). From theory to practice: plug and play with succinct data structures. \textit{SEA}.
+    \bibitem{cdc2020} CDC (2020). 2019-nCoV real-time RT-PCR diagnostic panel (N1/N2 primers and probes).
+  \end{thebibliography}
+\end{frame}
+
+\end{document}

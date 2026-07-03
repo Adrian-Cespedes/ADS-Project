@@ -5,7 +5,9 @@
 /vendor/
 
 # Generated corpora and experiment data (reproducible via scripts/)
-/data/
+/data/*
+# ...but the curated marker panel is source content, not generated data.
+!/data/markers.json
 
 # Downloaded papers (not redistributable)
 /papers/
