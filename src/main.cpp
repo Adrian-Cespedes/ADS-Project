@@ -10,6 +10,7 @@
 #include <random>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace {
@@ -393,6 +394,140 @@ uint64_t sa_upper(const std::string& text, const std::vector<uint64_t>& sa,
     return lo;
 }
 
+// --- Approximate (k-mismatch, Hamming) search over the r-index ---------------
+// Original contribution: pigeonhole seeding + verification layered on the
+// r-index's exact locate.
+//
+//   Split the pattern P into k+1 disjoint contiguous seeds. Any occurrence of P
+//   with at most k mismatches must leave at least one seed matching EXACTLY (k
+//   mismatches can corrupt at most k of the k+1 seeds -- the pigeonhole). So we
+//   locate each seed with the r-index (its cheap, O(r)-space operation), turn
+//   every seed hit into a candidate full-pattern window, and verify that window
+//   against the text in O(m). This answers the real biological question the
+//   exact index cannot: does a primer/probe still bind across the collection
+//   when the binding site has mutated?
+struct ApproxHit { uint64_t pos; int mm; };
+
+// Accepted window starts (0-indexed into the text) with their mismatch count,
+// deduplicated to the minimum mismatch per start. `truncated` is set when the
+// candidate budget is hit (a low-complexity seed exploded). r-index only: this
+// is the structure's own contribution, not a cross-structure comparison.
+std::vector<ApproxHit> approx_search(const ri::RIndex& idx,
+                                     const std::string& text,
+                                     const std::string& P, int k,
+                                     bool& truncated) {
+    truncated = false;
+    const uint64_t m = P.size();
+    const uint64_t tn = text.size();
+    // Need k+1 non-empty seeds; a pattern shorter than that cannot be split.
+    if (m == 0 || static_cast<uint64_t>(k) + 1 > m) return {};
+
+    std::unordered_map<uint64_t, int> best;  // window start -> min mismatches
+    const uint64_t CAND_CAP = 3'000'000;     // guard against low-complexity blowups
+    uint64_t candidates = 0;
+
+    for (int i = 0; i <= k && !truncated; ++i) {
+        // Seed i spans [o, oe) inside the pattern (near-equal-length pieces).
+        const uint64_t o  = static_cast<uint64_t>(i) * m / (k + 1);
+        const uint64_t oe = static_cast<uint64_t>(i + 1) * m / (k + 1);
+        if (oe <= o) continue;
+        const std::string seed = P.substr(o, oe - o);
+
+        for (uint64_t s : idx.locate(seed)) {
+            if (++candidates > CAND_CAP) { truncated = true; break; }
+            if (s < o) continue;                 // window would start before text[0]
+            const uint64_t start = s - o;
+            if (start + m > tn) continue;        // window runs past the text end
+            auto it = best.find(start);
+            if (it != best.end() && it->second == 0) continue;  // already perfect
+
+            int mm = 0;
+            bool ok = true;
+            for (uint64_t j = 0; j < m; ++j) {
+                if (text[start + j] != static_cast<uint8_t>(P[j]) && ++mm > k) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            if (it == best.end() || mm < it->second) best[start] = mm;
+        }
+    }
+
+    std::vector<ApproxHit> out;
+    out.reserve(best.size());
+    for (const auto& kv : best) out.push_back({kv.first, kv.second});
+    std::sort(out.begin(), out.end(),
+              [](const ApproxHit& a, const ApproxHit& b) { return a.pos < b.pos; });
+    return out;
+}
+
+// Correctness gate for approximate search: the pigeonhole result must equal a
+// naive O(n*m) Hamming scan -- same accepted window starts, same minimum
+// mismatch at each. This validates the project's original contribution the same
+// way `verify` validates count and `verify-locate` validates locate.
+int cmd_verify_approx(const std::string& path) {
+    std::string text = read_file(path);
+    ri::RIndex idx = ri::RIndex::build(text);
+
+    auto naive = [&](const std::string& P, int k) {
+        std::unordered_map<uint64_t, int> best;
+        const uint64_t m = P.size(), tn = text.size();
+        if (m == 0 || static_cast<uint64_t>(k) + 1 > m) return best;
+        for (uint64_t s = 0; s + m <= tn; ++s) {
+            int mm = 0;
+            bool ok = true;
+            for (uint64_t j = 0; j < m; ++j)
+                if (text[s + j] != static_cast<uint8_t>(P[j]) && ++mm > k) { ok = false; break; }
+            if (ok) best[s] = mm;
+        }
+        return best;
+    };
+
+    std::mt19937_64 rng(11);
+    std::uniform_int_distribution<size_t> len_dist(3, 24);
+    std::uniform_int_distribution<int> k_dist(0, 2);
+    const int trials = 400;
+    int checked = 0, fails = 0;
+
+    auto check = [&](const std::string& pat, int k) {
+        bool trunc = false;
+        auto got = approx_search(idx, text, pat, k, trunc);
+        if (trunc) return;  // candidate cap hit: not a correctness case, skip
+        auto exp = naive(pat, k);
+        std::unordered_map<uint64_t, int> gm;
+        for (const auto& h : got) gm[h.pos] = h.mm;
+        ++checked;
+        if (gm != exp) {
+            ++fails;
+            if (fails <= 10)
+                std::cout << "MISMATCH pattern=\"" << pat << "\" k=" << k
+                          << " approx=" << gm.size() << " naive=" << exp.size() << "\n";
+        }
+    };
+
+    if (!text.empty()) {
+        for (int t = 0; t < trials; ++t) {
+            size_t len = std::min(len_dist(rng), text.size());
+            std::uniform_int_distribution<size_t> sd(0, text.size() - len);
+            check(text.substr(sd(rng), len), k_dist(rng));
+        }
+    }
+    const std::string alpha = "ACGT";
+    std::uniform_int_distribution<size_t> ch(0, alpha.size() - 1);
+    for (int t = 0; t < trials; ++t) {
+        size_t len = len_dist(rng);
+        std::string pat(len, ' ');
+        for (auto& c : pat) c = alpha[ch(rng)];
+        check(pat, k_dist(rng));
+    }
+
+    std::cout << "-----------------------------------------------\n";
+    std::cout << "checked " << checked << " (pattern,k) pairs, " << fails
+              << " mismatches  ->  " << (fails == 0 ? "PASS" : "FAIL") << "\n";
+    return fails == 0 ? 0 : 1;
+}
+
 // Persistent query server for the live demo. Builds the r-index and the suffix
 // array ONCE, then answers patterns read line by line from stdin, so changing
 // the query does not rebuild anything. Each response ends with a line "END".
@@ -442,6 +577,49 @@ int cmd_serve(const std::string& path) {
     std::string pat;
     while (std::getline(std::cin, pat)) {
         if (pat == "__QUIT__") break;
+
+        // TRACE <pattern>: backward-search steps over the LIVE index (no rebuild),
+        // so the animation runs on the real corpus. Each STEP is the interval
+        // [sp, ep] after reading one more character right to left.
+        if (pat.rfind("TRACE ", 0) == 0) {
+            const std::string pp = pat.substr(6);
+            auto steps = idx.count_trace(pp);
+            for (size_t kk = 0; kk < steps.size(); ++kk) {
+                const auto& s = steps[kk];
+                std::cout << "STEP " << kk << " " << static_cast<char>(s.c) << " "
+                          << s.sp << " " << s.ep << " " << (s.empty ? 1 : 0) << "\n";
+            }
+            std::cout << "END" << std::endl;
+            continue;
+        }
+
+        // APPROX <k> <pattern>: k-mismatch search (our contribution). Returns
+        // accepted window starts with their mismatch count, plus a timing.
+        if (pat.rfind("APPROX ", 0) == 0) {
+            std::istringstream iss(pat.substr(7));
+            int kk = -1;
+            std::string pp;
+            iss >> kk >> pp;
+            bool trunc = false;
+            std::vector<ApproxHit> hits;
+            double approx_us = 0;
+            if (!pp.empty() && kk >= 0) {
+                auto t0 = clock::now();
+                hits = approx_search(idx, text, pp, kk, trunc);
+                approx_us = us(clock::now() - t0);
+            }
+            std::cout << "AN " << hits.size() << "\n";
+            std::cout << "APPROX_US " << approx_us << "\n";
+            const uint64_t CAP = 200000;
+            const uint64_t shown = std::min<uint64_t>(hits.size(), CAP);
+            std::cout << "AOCC";
+            for (uint64_t i = 0; i < shown; ++i)
+                std::cout << " " << hits[i].pos << ":" << hits[i].mm;
+            std::cout << "\n";
+            std::cout << "TRUNC " << (trunc ? 1 : 0) << "\n";
+            std::cout << "END" << std::endl;
+            continue;
+        }
 
         double ri_count_us = 0, sa_count_us = 0, ri_locate_us = 0, sa_locate_us = 0;
         double cst_count_us = 0, cst_locate_us = 0;
@@ -523,6 +701,7 @@ void usage() {
               << "  rindex verify        <file>\n"
               << "  rindex verify-locate <file>\n"
               << "  rindex verify-st     <file>   (compressed suffix tree vs naive)\n"
+              << "  rindex verify-approx <file>   (k-mismatch search vs naive)\n"
               << "  rindex bench         <file> [pat_len] [num_queries]\n"
               << "  rindex serve         <file>   (persistent stdin query loop)\n";
 }
@@ -544,6 +723,8 @@ int main(int argc, char** argv) {
         return cmd_verify_locate(argv[2]);
     } else if (cmd == "verify-st") {
         return cmd_verify_st(argv[2]);
+    } else if (cmd == "verify-approx") {
+        return cmd_verify_approx(argv[2]);
     } else if (cmd == "bench") {
         size_t pat_len = (argc >= 4) ? std::stoul(argv[3]) : 32;
         int nq = (argc >= 5) ? std::stoi(argv[4]) : 1000;

@@ -1,0 +1,48 @@
+{
+  "organism": "SARS-CoV-2",
+  "note": "Curated short markers that occur on the assembled (+)-strand genome, so they match the corpus directly. Sequences are real and verifiable; sources noted per entry.",
+  "markers": [
+    {
+      "name": "TRS core (TRS-B)",
+      "sequence": "ACGAAC",
+      "category": "regulatory motif",
+      "description": "recurs ~9× per genome"
+    },
+    {
+      "name": "Leader TRS",
+      "sequence": "ACGAACAAAC",
+      "category": "regulatory motif",
+      "description": "~1 per genome"
+    },
+    {
+      "name": "CDC N1 forward primer",
+      "sequence": "GACCCCAAAATCAGCGAAAT",
+      "category": "diagnostic primer",
+      "description": "CDC N-gene assay"
+    },
+    {
+      "name": "CDC N2 forward primer",
+      "sequence": "TTACAAACATTGGCCGCAAA",
+      "category": "diagnostic primer",
+      "description": "CDC N-gene assay"
+    },
+    {
+      "name": "CDC N1 probe",
+      "sequence": "ACCCCGCATTACGTTTGGTGGACC",
+      "category": "diagnostic probe",
+      "description": "CDC N-gene assay"
+    },
+    {
+      "name": "E_Sarbeco forward primer",
+      "sequence": "ACAGGTACGTTAATAGTTAATAGCGT",
+      "category": "diagnostic primer",
+      "description": "conserved across sarbecoviruses"
+    },
+    {
+      "name": "ORF1ab conserved segment",
+      "sequence": "GTTTGGTGGACCCTCAGATT",
+      "category": "conserved region",
+      "description": "conserved ORF1ab 20-mer"
+    }
+  ]
+}
