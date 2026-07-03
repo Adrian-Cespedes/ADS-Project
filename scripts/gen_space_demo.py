@@ -41,7 +41,8 @@ def bench(path):
         if line.startswith("CSV:"):
             v = line[4:].split(",")
             return {"n": int(v[0]), "r": int(v[1]),
-                    "sa_bytes": int(v[6]), "rlbwt_bytes": int(v[7])}
+                    "sa_bytes": int(v[6]), "rlbwt_bytes": int(v[7]),
+                    "cst_bytes": int(v[8])}
     raise RuntimeError("no CSV from bench")
 
 
@@ -56,7 +57,8 @@ def main():
         print(f"  genomes={g:>4}  n={r['n']:>9}  r={r['r']:>7}  "
               f"SA={r['sa_bytes']/1e6:7.2f}MB  r-index={r['rlbwt_bytes']/1e6:5.2f}MB")
     with open(OUT, "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=["genomes", "n", "r", "sa_bytes", "rlbwt_bytes"])
+        w = csv.DictWriter(f, fieldnames=["genomes", "n", "r", "sa_bytes",
+                                          "cst_bytes", "rlbwt_bytes"])
         w.writeheader()
         w.writerows(rows)
     print("wrote", OUT)

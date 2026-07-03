@@ -6,6 +6,11 @@ small fraction of characters in each copy. This mimics the real use case
 (many versions of a document, or near-identical genomes) where the BWT has
 few runs, so r << n.
 
+Copies are separated by a `$` byte (outside the ACGT alphabet) so a pattern
+cannot match across a genome boundary. Alongside the corpus we write a
+`<out>.bounds` sidecar (one line `offset\tname` per genome) so the demo can map
+any occurrence position back to the genome it belongs to.
+
 Usage:
     gen_data.py <out_file> [base_len] [copies] [mutation_rate]
 """
@@ -13,6 +18,7 @@ import random
 import sys
 
 ALPHABET = "ACGT"  # DNA-like; small alphabet keeps runs long
+SEP = "$"          # genome separator, outside the alphabet
 
 
 def main() -> None:
@@ -24,17 +30,29 @@ def main() -> None:
     rng = random.Random(42)
     base = [rng.choice(ALPHABET) for _ in range(base_len)]
 
+    bounds = []          # (offset, name) per genome
+    offset = 0
     with open(out, "w") as f:
-        for _ in range(copies):
+        for c in range(copies):
+            if c > 0:
+                f.write(SEP)
+                offset += 1
             copy = base[:]
             for i in range(base_len):
                 if rng.random() < mutation_rate:
                     copy[i] = rng.choice(ALPHABET)
             f.write("".join(copy))
+            bounds.append((offset, f"genome_{c + 1:04d}"))
+            offset += base_len
 
-    total = base_len * copies
-    print(f"wrote {out}: {copies} copies x {base_len} chars = {total} bytes "
+    with open(out + ".bounds", "w") as b:
+        for off, name in bounds:
+            b.write(f"{off}\t{name}\n")
+
+    total = offset
+    print(f"wrote {out}: {copies} copies x {base_len} chars = {total:,} bytes "
           f"(mutation_rate={mutation_rate})")
+    print(f"wrote {out}.bounds: {len(bounds)} genome offsets")
 
 
 if __name__ == "__main__":
