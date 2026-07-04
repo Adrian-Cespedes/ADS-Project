@@ -1,0 +1,192 @@
+% =====================================================================
+%  The r-index - ADS final report (2-3 pages)
+%  Compile: tectonic main.tex   (figures come from ../presentation/figs)
+% =====================================================================
+\documentclass[10pt,twocolumn]{article}
+\usepackage[margin=0.72in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\definecolor{utecnavy}{HTML}{143972}
+\definecolor{riDeep}{HTML}{2E7D46}
+\graphicspath{{../presentation/figs/}}
+
+\titleformat{\section}{\normalfont\large\bfseries\color{utecnavy}}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalfont\bfseries\color{utecnavy}}{\thesubsection}{0.5em}{}
+\titlespacing*{\section}{0pt}{1.1ex}{0.6ex}
+\titlespacing*{\subsection}{0pt}{0.9ex}{0.4ex}
+\setlength{\parskip}{0.25ex}
+
+\newcommand{\rindex}{\mbox{r-index}}
+
+\begin{document}
+
+\twocolumn[{%
+  \centering
+  {\LARGE\bfseries\color{utecnavy} The \rindex: pattern search in compressed space
+   for genomic collections\par}
+  \vspace{0.6em}
+  {\normalsize Lucas Carranza \quad Adrian Cespedes\par}
+  \vspace{0.2em}
+  {\footnotesize Advanced Data Structures --- UTEC \quad$\cdot$\quad Prof.\ Luciano Romero Calla\par}
+  \vspace{0.9em}
+  \begin{minipage}{0.86\textwidth}
+    \small\itshape
+    A pangenome is a collection of near-identical genomes; it is huge yet almost
+    entirely repetition. We implement the \rindex, whose space follows the number
+    of BWT runs $r$ rather than the text length $n$, and compare it against a
+    suffix array and a compressed suffix tree on real SARS-CoV-2 genomes. On a
+    thousand genomes it is $427\times$ smaller than the suffix array while
+    answering the same queries. We then extend it with $k$-mismatch search via
+    pigeonhole seeding, turning it into a marker-conservation scanner.
+  \end{minipage}
+  \par\vspace{1.4em}
+}]
+
+\section{Problem}
+Sequencing is cheap, so we no longer store one genome but thousands of
+near-identical ones, and we search patterns across the whole collection. A
+suffix array answers $\mathsf{count}$ and $\mathsf{locate}$ but stores $n$
+integers; over a large collection that is hundreds of megabytes to terabytes,
+even though the genomes differ by under one percent. The useful signal is the
+repetition, not the length. The \rindex\ of Gagie, Navarro and Prezza indexes a
+text in $O(r)$ space, where $r$ is the number of equal-letter runs in the
+Burrows--Wheeler transform, and $r \ll n$ on repetitive input.
+
+\section{Implementation}
+We built the \rindex\ in C++ over the SDSL library, alongside a plain suffix
+array and a compressed suffix tree (\texttt{cst\_sct3}) as baselines, so the
+three answer identical queries and differ only in cost.
+
+\textbf{Count} is backward search over the run-length BWT. Reading the pattern
+right to left, an interval $[sp,ep]$ is narrowed with $C[c]$ and $\mathsf{rank}_c$
+until it holds exactly the suffixes prefixed by the pattern; the answer is
+$ep-sp+1$. We compute $\mathsf{rank}$ from the runs in $O(\log r)$ via binary
+search over run boundaries, so $\mathsf{count}$ uses $O(r)$ space.
+
+\textbf{Locate} recovers the positions backward search discards. Sampling the
+suffix array at the $2r$ run boundaries carries one known position --- a toehold
+--- through the search; the function $\phi$, piecewise-linear with breakpoints
+only at run boundaries, then enumerates the rest from $r$ samples. The full
+derivation is in \texttt{notes/r-index-notes.pdf}.
+
+Correctness is checked against a naive baseline: \texttt{verify} and
+\texttt{verify-locate} confirm $\mathsf{count}$ and the full position sets over
+thousands of random patterns. A live web application drives the same engine and
+visualizes backward search, the per-genome occurrence map, and the three-way
+cost comparison.
+
+\section{Contribution: approximate search}
+Exact search answers the wrong question for diagnostics: a PCR primer must still
+bind when its target mutates, and a single changed base makes an exact query
+miss the variant that matters. We add $k$-mismatch (Hamming) search on top of the
+\rindex\ by \emph{pigeonhole seeding}.
+
+Split the pattern into $k+1$ disjoint pieces. Any occurrence with at most $k$
+mismatches leaves at least one piece exact, since $k$ mismatches can break at
+most $k$ of the $k+1$ pieces. We $\mathsf{locate}$ each piece with the \rindex\
+--- its cheap, $O(r)$-space operation --- and verify each candidate window
+against the text in $O(m)$. Aggregated per genome, this yields a
+\emph{conservation profile}: the fraction of the collection a marker binds at
+$0$, $1$, $2$ mismatches. The layer reuses the index's own strength rather than
+adding structure. A \texttt{verify-approx} gate confirms it against a naive
+Hamming scan (800 pattern/$k$ pairs, zero mismatches).
+
+\section{Experiments and results}
+We measure index size and query cost against the number of genomes, and validate
+on real data. Corpora are complete SARS-CoV-2 genomes from NCBI.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\linewidth]{space_vs_genomes.pdf}
+  \caption{Index size as the collection grows (log scale). The suffix array and
+  CST scale with $n$; the \rindex\ tracks $r$ and stays flat.}
+  \label{fig:space}
+\end{figure}
+
+\textbf{Space.} Figure~\ref{fig:space} shows the three indexes as genomes
+accumulate. The suffix array grows linearly in $n$ and the CST close behind,
+while the \rindex\ barely moves: adding near-identical genomes raises $r$ slowly
+($30.8$k runs at 100 genomes, $92.8$k at 1000) while $n$ grows tenfold.
+
+\begin{table}[t]
+  \centering\small
+  \setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.15}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    1000 genomes & \rindex & CST & suffix array\\
+    $n=29.7$M & & & \\
+    \midrule
+    size            & \textbf{543.9 KB} & 87.7 MB   & 226.7 MB\\
+    build (once)    & 22.4 s            & 6.5 s     & 4.1 s\\
+    count / query   & 0.34 $\mu$s       & 0.13 $\mu$s & 0.23 $\mu$s\\
+    locate / query  & 750.8 $\mu$s      & 5567.3 $\mu$s & 1.5 $\mu$s\\
+    \bottomrule
+  \end{tabular}
+  \caption{Same answers, different cost (pattern \texttt{ACGAAC}). The \rindex\ is
+  $427\times$ smaller than the suffix array and $165\times$ smaller than the CST;
+  it pays with a slower build and locate.}
+  \label{tab:head}
+\end{table}
+
+\textbf{Head to head.} Table~\ref{tab:head} reports the three structures built
+once over 1000 genomes and queried in memory. The \rindex\ is $427\times$ smaller
+than the suffix array. Count is sub-microsecond for all three; the \rindex\ pays
+on locate, where it walks $\phi$ instead of reading an array, but stays
+sub-millisecond.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.92\linewidth]{conservation.pdf}
+  \caption{Conservation of a CDC N1 primer over 150 genomes. Exact search finds
+  it in 129; allowing one mismatch recovers 148.}
+  \label{fig:cons}
+\end{figure}
+
+\textbf{Approximate search.} Figure~\ref{fig:cons} scans a CDC N1 diagnostic
+primer across 150 genomes. Exact search binds 129; one mismatch reaches 148 of
+150. That gap is the variants an exact index reports as absent.
+
+\section{Conclusions}
+On repetitive collections the \rindex\ answers the same queries as a suffix array
+or CST in space proportional to $r$, not $n$ --- orders of magnitude smaller on
+real genomes. Pigeonhole seeding extends it to mismatch-tolerant search at no
+change to the core, turning a compressed index into a marker-conservation
+scanner. Removing the $O(\log r)$ factor with the Nishimoto--Tabei move structure
+is natural future work.
+
+\section*{Contributions}
+\footnotesize
+% TODO: adjust to the real split.
+\textbf{Lucas Carranza:} \rindex\ engine (run-length BWT, backward search,
+toehold and $\phi$ locate), the approximate-search algorithm, benchmarks.
+\textbf{Adrian Cespedes:} suffix array and CST baselines, the web application and
+visualizations, experimental setup, report.
+
+\section*{Resources}
+\footnotesize
+% TODO: paste the real URLs.
+Repository: \url{https://github.com/TODO}\\
+Demo video: \url{https://TODO}\\
+Presentation: \url{https://TODO}
+
+\begin{thebibliography}{9}
+\footnotesize
+\bibitem{fm2000} P.\ Ferragina and G.\ Manzini. Opportunistic data structures
+with applications. \textit{FOCS}, 2000.
+\bibitem{sadakane2007} K.\ Sadakane. Compressed suffix trees with full
+functionality. \textit{Theory Comput.\ Syst.}, 2007.
+\bibitem{gnp2020} T.\ Gagie, G.\ Navarro, and N.\ Prezza. Fully functional suffix
+trees and optimal text searching in BWT-runs bounded space. \textit{J.\ ACM},
+67(1), 2020.
+\bibitem{sdsl} S.\ Gog et al. From theory to practice: plug and play with
+succinct data structures. \textit{SEA}, 2014.
+\end{thebibliography}
+
+\end{document}
