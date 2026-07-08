@@ -37,7 +37,7 @@ cd ADS-Project
 ./setup.sh
 ```
 
-On Windows, run `setup.bat` instead.
+On Windows, run `setup.bat` instead. **Note:** dependencies might not compile in all Windows C++ Toolchains due to `sys/mman.h` being required. WSL is fully supported and is the recommended route.
 
 Launch the demo:
 
