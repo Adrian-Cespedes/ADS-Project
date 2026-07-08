@@ -1,230 +1,176 @@
-# r-index: pattern search in compressed space for repetitive collections
-
-Final project — Advanced Data Structures.
+# r-index: compressed pattern search for pangenomes
 
 An implementation of the **r-index**, a run-length compressed FM-index that
-searches a text in space proportional to the number of BWT runs `r` instead of
-the text length `n`. For highly repetitive collections (many near-identical
-documents or genomes) `r << n`, so the index is orders of magnitude smaller
-than a classic suffix array while still answering `count` and `locate` queries.
+searches a text in space proportional to the number of BWT runs `r` rather than
+its length `n`, extended with **approximate (k-mismatch) search** to find
+markers whose binding site has mutated across a collection of genomes.
 
-## The idea
+For highly repetitive collections such as a pangenome (hundreds of
+near-identical genomes of one organism) `r` is far smaller than `n`, so the
+index is hundreds of times smaller than a suffix array while still answering
+`count` and `locate`. On 1,000 SARS-CoV-2 genomes it is **427× smaller** than a
+plain suffix array.
 
-```
-Suffix Array  →  BWT / FM-index  →  r-index (run-length BWT, O(r) space)
-```
+## What it does
 
-The BWT of repetitive text collapses into a few long equal-letter runs. We
-store only those `r` runs, not all `n` characters.
+- **Exact search in O(r) space.** `count` (how often a pattern occurs) via
+  backward search, and `locate` (every position) via suffix-array sampling at
+  run boundaries plus the `phi` function.
+- **Approximate search (this work's contribution).** k-mismatch marker search by
+  pigeonhole seeding: split the pattern into `k+1` seeds, locate each one
+  exactly with the r-index, verify the candidate windows, and report a
+  per-genome **conservation profile**: the fraction of the collection where a
+  marker still binds at 0, 1, or 2 mismatches. This answers what the exact
+  index cannot: *does this primer still bind once the site mutates?*
+- **A live web demo** that scans a marker across a pangenome, animates backward
+  search on the real index, and compares the r-index against a suffix
+  array and a compressed suffix tree.
 
 ## Quick start
 
-Clone the dependency, build, generate a corpus, and query:
+Clone the repository and run the setup script. It fetches the C++ dependency,
+builds the engine, and creates the Python environment for the demo:
 
 ```sh
-# 1. Fetch the header-only SDSL dependency
+git clone https://github.com/Adrian-Cespedes/ADS-Project
+cd ADS-Project
+./setup.sh
+```
+
+On Windows, run `setup.bat` instead.
+
+Launch the demo:
+
+```sh
+scripts/run_app.sh
+```
+
+The scanner is served at http://127.0.0.1:8000 on a small synthetic pangenome
+built on first run. Open the URL in your browser; that is the whole thing.
+
+Prefer to run each step on its own? Build only the C++ engine, generate your own
+corpus, query from the terminal, or point the demo at real genomes. See
+[Command-line usage](#command-line-usage) below.
+
+## Dependencies
+
+- **C++ engine:** a C++17 compiler and CMake ≥ 3.16. Its only library is
+  [SDSL (xxsds fork)](https://github.com/xxsds/sdsl-lite), used for suffix-array
+  construction and rank/select. It is header-only and fetched automatically by
+  `setup.sh`; the r-index itself lives in `include/rindex/`.
+- **Demo and benchmarks (Python 3.11+):** FastAPI and Uvicorn for the web app,
+  plus NumPy, Matplotlib, Plotly, and Streamlit for the benchmark suite and
+  plots. All pinned in `requirements.txt`; the C++ engine needs none of them.
+
+## Command-line usage
+
+`setup.sh` automates the steps below, and each one can also be run by hand.
+Fetch the dependency and build the engine:
+
+```sh
 git clone --depth 1 https://github.com/xxsds/sdsl-lite vendor/sdsl-lite
-
-# 2. Build (Release)
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake -S . -B build
 cmake --build build -j
+```
 
-# 3. Generate a repetitive DNA corpus (200 copies x 5000 bases, 1% mutations)
+Generate a repetitive corpus of 200 near-identical copies of 5,000 bases with 1%
+mutations, then query it directly:
+
+```sh
 python scripts/gen_data.py data/corpus.txt 5000 200 0.01
-
-# 4. See the space win, then query
 ./build/rindex info   data/corpus.txt
-./build/rindex count  data/corpus.txt "ACGTACGT"
-./build/rindex locate data/corpus.txt "ACGTACGT"
+./build/rindex count  data/corpus.txt ACGTACGT
+./build/rindex locate data/corpus.txt ACGTACGT
 ```
 
-## Build
-
-SDSL (xxsds header-only fork) is used only for suffix-array construction and
-rank/select primitives; the r-index logic is implemented in `include/rindex/`.
-Fetch it once into `vendor/`:
+`info` reports `n`, `r`, and the space against a suffix array; `count` returns
+the number of occurrences and `locate` returns every position. Each query is
+also checked against a naive baseline over hundreds of random patterns, covering
+count, locate, and the k-mismatch contribution:
 
 ```sh
-git clone --depth 1 https://github.com/xxsds/sdsl-lite vendor/sdsl-lite
+./build/rindex verify        data/corpus.txt
+./build/rindex verify-locate data/corpus.txt
+./build/rindex verify-approx data/corpus.txt
 ```
 
-Then build:
+To run the demo on real data, fetch complete SARS-CoV-2 genomes from NCBI (this
+needs network access) and point the app at them:
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j
+scripts/setup_demo.sh 300
+scripts/run_app.sh data/sars.txt
 ```
 
-## Python setup
-
-The benchmark scripts and the live demo need a few Python packages (listed in
-`requirements.txt`); the C++ engine needs none. Set up an environment with
-either uv or conda, then run every `python` / `streamlit` command below with it
-active.
+To regenerate the benchmark figures, run the suite (`setup.sh` already installed
+the dependencies):
 
 ```sh
-# Option A: uv
-uv venv
-source .venv/bin/activate
-uv pip install -r requirements.txt
-
-# Option B: conda
-conda create -n rindex python=3.11 -y
-conda activate rindex
-pip install -r requirements.txt
-```
-
-## Usage
-
-```sh
-# Generate a repetitive corpus (DNA-like): 200 copies, 1% mutations
-python scripts/gen_data.py data/corpus.txt 5000 200 0.01
-
-# Headline space numbers: n, r, and r-index vs suffix array
-./build/rindex info data/corpus.txt
-
-# Count occurrences (r-index backward search)
-./build/rindex count data/corpus.txt "ACGTACGT"
-
-# Locate all occurrence positions (0-indexed)
-./build/rindex locate data/corpus.txt "ACGTACGT"
-
-# Stress-test correctness against a naive baseline
-./build/rindex verify        data/corpus.txt   # count
-./build/rindex verify-locate data/corpus.txt   # locate (full position sets)
-
-# Benchmark (build once, time count/locate separately)
-./build/rindex bench data/corpus.txt 32 1000
-
-# Full genome-scale benchmark suite + plots (see Python setup above)
-python scripts/bench.py        # writes bench/*.csv and bench/*.png
-```
-
-## Live demo
-
-Interactive Streamlit app driven by the real C++ engine. Three tabs: space
-explosion, backward search step by step, and a query at scale that pits the
-r-index against a classic suffix array live (same answers, very different
-space). Tab 3 builds both structures once via the `serve` command and keeps
-them in memory, so changing the pattern reruns the query without rebuilding.
-
-```sh
-python scripts/gen_space_demo.py     # precompute slider data (once)
-python scripts/gen_data.py data/demo_corpus.txt 50000 60 0.001   # tab 3 corpus (3 MB)
-streamlit run scripts/demo_app.py    # launch the app
-```
-
-Tab 3 prefers `data/sars1000.txt` (real genomes, see below) if present, and
-otherwise falls back to `data/demo_corpus.txt`. You can point it at any file. It
-compares the r-index, a classic suffix array, and a compressed suffix tree side
-by side (build, count, locate, and size).
-
-Safety net for the talk: pre-rendered animations (no server needed).
-
-```sh
-python scripts/gen_gifs.py                    # writes bench/*.gif
-```
-
-## Real genome data
-
-The r-index shines on collections of near-identical sequences, so the best demo
-is many real genomes. `fetch_sarscov2.py` pulls complete SARS-CoV-2 genomes from
-NCBI (public E-utilities, no install), and `fasta_to_corpus.py` strips the FASTA
-headers and newlines into the raw stream the CLI reads:
-
-```sh
-python scripts/fetch_sarscov2.py data/sars1000.fasta 1000
-python scripts/fasta_to_corpus.py data/sars1000.txt data/sars1000.fasta
-./build/rindex info data/sars1000.txt
-```
-
-On 1000 genomes (~30 MB) the r-index is about **430x smaller** than the suffix
-array, and `verify` / `verify-locate` pass against the naive baseline. Querying
-the transcription-regulatory core `ACGAAC` returns ~9 hits per genome, and the
-leader `ACGAACAAAC` about one, as expected for a coronavirus.
-
-A release-date window targets a specific wave (an approximation of a lineage;
-exact Pango lineages need the NCBI `datasets` CLI with `--lineage`):
-
-```sh
-# early Omicron period (December 2021)
-python scripts/fetch_sarscov2.py data/omicron.fasta 800 --since 2021/12/01 --until 2021/12/20
-python scripts/fasta_to_corpus.py data/omicron.txt data/omicron.fasta
+.venv/bin/python scripts/bench.py
 ```
 
 ## How it works
 
-The Burrows-Wheeler transform (BWT) of repetitive text groups equal characters
-into a few long runs. The r-index stores only those `r` runs plus a handful of
-samples, never the `n` characters, and still answers both queries:
+The Burrows-Wheeler transform of repetitive text collapses into a few long
+equal-letter runs. The r-index stores only those `r` runs plus a handful of
+samples, never the `n` characters:
 
-- **count** uses *backward search*: read the pattern right to left, and at each
-  step shrink an interval `[sp, ep]` of the sorted suffixes with the LF mapping
-  `LF(i) = C[c] + rank_c(L, i)`. `rank` is computed over the runs, so it costs
-  `O(log r)` instead of `O(n)`. The answer is `ep - sp + 1`.
-- **locate** needs the suffix-array values of that interval, which were thrown
-  away. The r-index keeps SA samples at the `2r` run boundaries to carry one
+- **count** runs *backward search*: read the pattern right to left and shrink an
+  interval `[sp, ep]` with the LF mapping `LF(i) = C[c] + rank_c(L, i)`. `rank`
+  is computed over the runs, so it costs `O(log r)`. The answer is `ep - sp + 1`.
+- **locate** keeps suffix-array samples at the `2r` run boundaries to carry one
   known position (the *toehold*) through backward search, then recovers the rest
-  with the function `phi(x) = SA[ISA[x] - 1]`. `phi` is piecewise linear with
-  breakpoints only at run boundaries, so `r` samples plus a predecessor search
-  reconstruct every occurrence.
+  with `phi(x) = SA[ISA[x] - 1]`. `phi` is piecewise linear with breakpoints only
+  at run boundaries, so `r` samples plus a predecessor search rebuild every
+  occurrence.
+- **k-mismatch** splits the pattern into `k+1` disjoint seeds. By the pigeonhole
+  principle any occurrence with at most `k` mismatches leaves one seed matching
+  exactly, so we locate each seed with the r-index and verify the resulting
+  windows in `O(m)`.
 
-Both queries therefore run in space proportional to `r`, not `n`. Full
-derivations and worked examples are in `notes/r-index-notes.pdf`.
+Both exact queries run in space proportional to `r`, not `n`.
 
-## Benchmark results (real SARS-CoV-2 genomes)
+## Results
 
-Complete SARS-CoV-2 genomes from NCBI (see [Real genome data](#real-genome-data)),
-concatenated into one corpus. All three structures are built in memory and
-measured by the `serve` command; sizes are the real serialized footprints.
+Real SARS-CoV-2 genomes from NCBI, concatenated into one corpus and measured by
+the `serve` command; sizes are real serialized footprints.
 
-**Three structures head to head** (1000 genomes, n = 29.7 M, pattern `ACGAAC`,
-8,955 occurrences):
+**1,000 genomes** (`n` = 29.7 M, pattern `ACGAAC`, 8,955 occurrences):
 
-| metric | r-index | compressed suffix tree | suffix array |
-|--------|---------|------------------------|--------------|
-| size              | **543.89 KB** | 87.70 MB  | 226.66 MB |
-| build (once)      | 22.4 s        | 6.5 s     | 4.1 s     |
-| count (per query) | 0.335 us      | 0.132 us  | 0.233 us  |
-| locate (per query)| 750.8 us      | 5567.3 us | 1.5 us    |
+| | r-index | compressed suffix tree | suffix array |
+|---|---|---|---|
+| size            | **543.89 KB** | 87.70 MB   | 226.66 MB |
+| build (once)    | 22.4 s        | 6.5 s      | 4.1 s     |
+| count / query   | 0.335 µs      | 0.132 µs   | 0.233 µs  |
+| locate / query  | 750.8 µs      | 5567.3 µs  | 1.5 µs    |
 
-The r-index is **427x smaller** than the suffix array and **165x smaller** than
-the compressed suffix tree. It pays for that with a slower build and locate;
-`count` is sub-microsecond for all three.
+The r-index is **427× smaller** than the suffix array and **165× smaller** than
+the compressed suffix tree, in exchange for a slower build and locate.
 
-**Size scaling** — add more near-identical genomes:
+**Space scaling** as near-identical genomes are added:
 
-| genomes | n (chars) | r (runs) | suffix array | CST | r-index | r-index vs SA |
-|---------|-----------|----------|--------------|-----|---------|---------------|
-| 100  |  2,975,352 | 30,793 |  22.70 MB |  8.78 MB | 180.43 KB | 129x |
-| 500  | 14,860,896 | 61,489 | 113.38 MB | 43.51 MB | 360.29 KB | 322x |
-| 1000 | 29,709,215 | 92,824 | 226.66 MB | 87.70 MB | 543.89 KB | 427x |
+| genomes | n | r | suffix array | CST | r-index | vs SA |
+|---|---|---|---|---|---|---|
+| 100  | 2.98 M  | 30,793 | 22.70 MB  | 8.78 MB  | 180.43 KB | 129× |
+| 500  | 14.86 M | 61,489 | 113.38 MB | 43.51 MB | 360.29 KB | 322× |
+| 1000 | 29.71 M | 92,824 | 226.66 MB | 87.70 MB | 543.89 KB | 427× |
 
-The suffix array grows linearly with `n`, the compressed suffix tree close
-behind; the r-index barely moves because its cost tracks the number of BWT runs
-`r`, which grows slowly as near-identical genomes are added. Synthetic scaling
-and divergence experiments are in `scripts/bench.py` (plots in `bench/`).
+The suffix array grows linearly with `n`; the r-index barely moves because its
+cost tracks `r`, the number of BWT runs, which grows slowly as similar genomes
+are added.
 
-See `bench/A_space_vs_n.png` and `bench/B_space_vs_divergence.png`.
-
-## Roadmap
-
-- [x] **M1 — RLBWT + space measurement.** Build the BWT, run-length encode it,
-      report `n`, `r`, and compression vs a suffix array.
-- [x] **M2 — count.** LF-mapping over the RLBWT + backward search, in O(r)
-      space. Validated against a naive baseline (`rindex verify`).
-- [x] **M3 — locate.** Suffix-array sampling at run boundaries (the "toehold")
-      + the `phi` function to enumerate every occurrence, in O(r) space.
-      Validated against a naive baseline (`rindex verify-locate`).
-- [ ] (later) Nishimoto–Tabei move structure for O(1) LF (cache-efficient).
-- [ ] (later) Serialize the index to disk (build once, query many times).
-
-## Layout
+## Repository layout
 
 ```
-include/rindex/   r-index data structures (the project's own work)
-src/main.cpp      CLI: info / count / locate / verify / bench
-scripts/          test-data generator + benchmark driver
-bench/            benchmark results (CSV) and plots (PNG/SVG)
-vendor/sdsl-lite  header-only SDSL dependency
+setup.sh          one-shot setup: dependency, engine build, Python env (setup.bat on Windows)
+include/rindex/   the r-index (RLBWT, count, locate, phi), the project's own work
+src/main.cpp      CLI: info / count / locate / verify / verify-approx / serve
+app/              web demo: FastAPI backend + static frontend
+scripts/          corpus generators, benchmark driver, run/setup helpers
+docs/             project documentation
 ```
+
+## Authors
+
+- Lucas Carranza
+- Adrian Cespedes

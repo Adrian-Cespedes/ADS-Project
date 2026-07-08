@@ -25,13 +25,10 @@ SPACE_CSV = os.path.join(ROOT, "bench", "space_demo.csv")
 
 st.set_page_config(page_title="r-index live demo", layout="wide")
 
-# Shared colors so every chart speaks the same visual language.
+# shared chart colors
 PALETTE = {"sa": "#4C78A8", "cst": "#F58518", "ri": "#54A24B", "occ": "#E45756"}
 
 
-# --------------------------------------------------------------------------
-# Helpers that call the real C++ engine
-# --------------------------------------------------------------------------
 def write_tmp(text: str) -> str:
     fd, path = tempfile.mkstemp(suffix=".txt")
     with os.fdopen(fd, "w") as f:
@@ -148,7 +145,6 @@ def get_server(corpus_path: str, mtime: float) -> IndexServer:
     return IndexServer(corpus_path)
 
 
-# --------------------------------------------------------------------------
 st.title("The r-index: full-text search in compressed space")
 
 tab1, tab2, tab3 = st.tabs(

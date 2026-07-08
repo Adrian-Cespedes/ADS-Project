@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Pangenome Marker Scanner · r-index</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">r<span>i</span></div>
+      <div class="brand-text">
+        <h1>Pangenome Marker Scanner</h1>
+        <p id="corpus-line">loading corpus…</p>
+      </div>
+    </div>
+    <div class="sizes" id="sizes">
+      <div class="size-chip sa"><span class="k">suffix array</span><span class="v" id="sz-sa">—</span></div>
+      <div class="size-chip cst"><span class="k">compressed suffix tree</span><span class="v" id="sz-cst">—</span></div>
+      <div class="size-chip ri"><span class="k">r-index</span><span class="v" id="sz-ri">—</span></div>
+      <div class="ratio" id="ratio">—</div>
+    </div>
+  </header>
+
+  <main>
+    <!-- ACT I -->
+    <section class="act" id="act-space">
+      <div class="act-head">
+        <span class="act-num">01</span>
+        <h2>Grow the collection</h2>
+      </div>
+      <div class="space-panel">
+        <div class="space-controls">
+          <label>genomes</label>
+          <input type="range" id="space-slider" min="0" max="0" value="0" />
+          <div class="space-readout">
+            <span id="space-genomes">—</span> genomes ·
+            <span id="space-n">—</span> bases ·
+            r = <span id="space-r">—</span>
+          </div>
+        </div>
+        <div class="bars" id="space-bars"></div>
+      </div>
+    </section>
+
+    <!-- ACT II -->
+    <section class="act" id="act-search">
+      <div class="act-head">
+        <span class="act-num">02</span>
+        <h2>Scan a marker</h2>
+      </div>
+      <div class="search-grid">
+        <aside class="marker-panel">
+          <div class="panel-title">markers</div>
+          <div id="marker-list" class="marker-list"></div>
+          <div class="custom">
+            <label>custom</label>
+            <input type="text" id="custom-seq" placeholder="ACGAACAAAC" spellcheck="false" />
+          </div>
+          <div class="tolerance">
+            <label>mismatches</label>
+            <div class="seg" id="k-seg">
+              <button data-k="0" class="active">exact</button>
+              <button data-k="1">1</button>
+              <button data-k="2">2</button>
+            </div>
+          </div>
+          <button id="scan-btn" class="scan">Scan</button>
+          <div class="speed">
+            <label>animation speed</label>
+            <div class="seg seg-sm" id="speed-seg">
+              <button data-speed="slow" class="active">slow</button>
+              <button data-speed="fast">fast</button>
+              <button data-speed="instant">instant</button>
+            </div>
+          </div>
+          <p class="marker-desc" id="marker-desc"></p>
+        </aside>
+
+        <div class="search-main">
+          <div class="query-line">
+            <code id="query-seq">—</code>
+            <span class="ql-k" id="query-k"></span>
+          </div>
+
+          <div class="bs-panel">
+            <div class="bs-head">
+              <span>backward search</span>
+              <span class="bs-count">interval <b id="bs-count">—</b></span>
+            </div>
+            <div class="bs-pattern" id="bs-pattern"></div>
+            <div class="bs-track" id="bs-track">
+              <div class="bs-fill" id="bs-fill"></div>
+            </div>
+            <div class="bs-axis"><span>0</span><span id="bs-n">n</span></div>
+            <div class="bs-step" id="bs-step"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ACT III -->
+    <section class="act hidden" id="act-results">
+      <div class="act-head">
+        <span class="act-num">03</span>
+        <h2>Where it binds</h2>
+      </div>
+
+      <div class="results-grid">
+        <div class="card conservation">
+          <div class="card-title">conservation</div>
+          <div id="conservation" class="cons-bars"></div>
+        </div>
+
+        <div class="card race">
+          <div class="card-title">three structures</div>
+          <table class="race-table" id="race-table"></table>
+        </div>
+      </div>
+
+      <div class="card map">
+        <div class="card-title">
+          genome map · <span id="map-sub"></span>
+        </div>
+        <div class="legend" id="map-legend"></div>
+        <div class="consensus">
+          <div class="consensus-label">consensus genome</div>
+          <svg id="consensus-svg" viewBox="0 0 1000 90" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="coverage">
+          <div class="consensus-label">coverage <span id="cov-sub"></span></div>
+          <div id="coverage-grid" class="coverage-grid"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>r-index</span>
+    <span id="foot-meta"></span>
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
