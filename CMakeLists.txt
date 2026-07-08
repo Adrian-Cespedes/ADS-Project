@@ -19,3 +19,25 @@ include_directories(
 add_executable(rindex
   src/main.cpp
 )
+
+# --- Unit tests -------------------------------------------------------------
+enable_testing()
+
+add_executable(rindex_tests
+  tests/test_main.cpp
+  tests/test_rlbwt.cpp
+  tests/test_count.cpp
+  tests/test_locate.cpp
+  tests/test_approx.cpp
+  tests/test_suffix_tree.cpp
+  tests/test_edge.cpp
+)
+target_include_directories(rindex_tests PRIVATE ${CMAKE_SOURCE_DIR}/tests)
+
+# One CTest entry per category (filters the test binary by name substring).
+add_test(NAME rlbwt       COMMAND rindex_tests rlbwt_)
+add_test(NAME count       COMMAND rindex_tests count_)
+add_test(NAME locate      COMMAND rindex_tests locate_)
+add_test(NAME approx      COMMAND rindex_tests approx_)
+add_test(NAME suffix_tree COMMAND rindex_tests cst_)
+add_test(NAME edge        COMMAND rindex_tests edge_)

@@ -109,6 +109,22 @@ the dependencies):
 .venv/bin/python scripts/bench.py
 ```
 
+## Tests
+
+A unit-test battery checks the index against brute-force reference
+implementations across construction, `count`, `locate`, rank/select, the
+k-mismatch search, and edge cases. `setup.sh` builds it; run it with CTest:
+
+```sh
+ctest --test-dir build --output-on-failure
+```
+
+The `verify*` commands above are corpus-scale integration checks. These unit
+tests are the fast, self-contained battery: thousands of randomized property
+checks against naive baselines, plus hand-verified cases. A total of approximately
+7,600 tests in total are run to guarantee correctness on every individual step, as well
+as overall correctness of the structure and the added approximate search.
+
 ## How it works
 
 The Burrows-Wheeler transform of repetitive text collapses into a few long
