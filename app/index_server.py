@@ -1,12 +1,8 @@
-"""Thin Python adapter over the C++ `serve` process.
+"""Adapter over the C++ `serve` process.
 
-The C++ engine builds the r-index, suffix array and compressed suffix tree once
-and answers queries line by line. This class owns one such process per corpus
-and turns its text protocol into JSON-friendly dicts. It adds nothing to the
-index logic -- correctness lives in C++ (validated by `rindex verify`).
-
-Genome mapping (position -> which genome) uses the `<corpus>.bounds` sidecar
-written by the corpus generators.
+Owns one serve process per corpus and turns its line protocol into JSON-friendly
+dicts. The index logic is all in C++ (checked by `rindex verify`); this only
+maps occurrence positions to genomes via the `<corpus>.bounds` sidecar.
 """
 from __future__ import annotations
 
@@ -48,7 +44,6 @@ class IndexServer:
                 self.meta[parts[0]] = int(v) if v.isdigit() else float(v)
         self._finalize_lengths()
 
-    # -- genome boundaries ---------------------------------------------------
     def _load_bounds(self, path: str):
         self.offsets: list[int] = []
         self.names: list[str] = []
@@ -80,7 +75,6 @@ class IndexServer:
     def num_genomes(self) -> int:
         return len(self.offsets)
 
-    # -- protocol helpers ----------------------------------------------------
     def _send(self, line: str) -> list[str]:
         out: list[str] = []
         self.proc.stdin.write(line + "\n")
@@ -119,7 +113,6 @@ class IndexServer:
             cum.append({"mm": t, "genomes": n, "pct": round(100.0 * n / total, 1)})
         return cum
 
-    # -- public queries ------------------------------------------------------
     def state(self) -> dict:
         m = self.meta
         sa = int(m.get("SA_BYTES", 0))
@@ -150,7 +143,7 @@ class IndexServer:
         return {"n": int(self.meta.get("N", 0)), "steps": steps}
 
     def query(self, pattern: str) -> dict:
-        """Exact search across all three structures (the head-to-head)."""
+        """Exact search across all three structures."""
         with self._lock:
             lines = self._send(pattern.replace("\n", ""))
         res = {"count": 0, "occ": []}
@@ -173,7 +166,7 @@ class IndexServer:
         return res
 
     def approx(self, pattern: str, k: int) -> dict:
-        """k-mismatch search on the r-index (the original contribution)."""
+        """k-mismatch search on the r-index."""
         with self._lock:
             lines = self._send(f"APPROX {k} {pattern}")
         total = 0

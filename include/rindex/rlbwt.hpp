@@ -7,25 +7,13 @@
 
 namespace ri {
 
-// Run-length encoded Burrows-Wheeler Transform of a text.
-//
-// This is the space-defining core of the r-index. For a highly repetitive
-// text the BWT collapses into a few long equal-letter "runs", so instead of
-// storing all n characters we store only the r runs. For repetitive inputs
-// r << n, which is the whole point of the structure.
-//
-// Milestone 1 only *builds* and *measures* the RLBWT. LF-mapping, backward
-// search (count) and SA sampling (locate) are layered on top in later steps.
 struct RLBWT {
-    uint64_t n = 0;  // text length, including the appended sentinel
-    uint64_t r = 0;  // number of equal-letter runs in the BWT
+    uint64_t n = 0;
+    uint64_t r = 0;
 
-    std::vector<uint8_t>  run_heads;    // run_heads[k]   = character of run k  (size r)
-    std::vector<uint64_t> run_lengths;  // run_lengths[k] = length  of run k    (size r)
+    std::vector<uint8_t>  run_heads;
+    std::vector<uint64_t> run_lengths;
 
-    // Build the BWT via SDSL suffix-array construction, then run-length encode.
-    // `text` is treated as a byte string; it must not contain a 0 byte (SDSL
-    // reserves it as the sentinel).
     static RLBWT build(const std::string& text) {
         sdsl::csa_wt<> csa;
         sdsl::construct_im(csa, text.c_str(), 1);
@@ -53,18 +41,9 @@ struct RLBWT {
         return idx;
     }
 
-    // --- Space accounting (for the demo's headline numbers) ---
-
-    // A plain suffix array stores n integers of 8 bytes each.
     uint64_t suffix_array_bytes() const { return n * 8; }
-
-    // A plain, uncompressed BWT stores n bytes.
-    uint64_t plain_bwt_bytes() const { return n; }
-
-    // This RLBWT: one byte per run head + a variable-length integer per run
-    // length. We approximate the length encoding at 5 bytes/run as an upper
-    // bound; the real packed size is smaller.
-    uint64_t rlbwt_bytes() const { return r * (1 + 5); }
+    uint64_t plain_bwt_bytes()    const { return n; }
+    uint64_t rlbwt_bytes()        const { return r * (1 + 5); }
 };
 
 }  // namespace ri

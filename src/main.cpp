@@ -26,8 +26,6 @@ std::string read_file(const std::string& path) {
     return ss.str();
 }
 
-// Naive O(n*m) occurrence count. Used as the ground truth to validate the
-// r-index count once it exists (Milestone 2).
 uint64_t naive_count(const std::string& text, const std::string& pattern) {
     if (pattern.empty() || pattern.size() > text.size()) return 0;
     uint64_t occ = 0;
@@ -86,7 +84,6 @@ int cmd_count(const std::string& path, const std::string& pattern) {
     return 0;
 }
 
-// Naive list of all occurrence positions (0-indexed), sorted.
 std::vector<uint64_t> naive_locate(const std::string& text, const std::string& pattern) {
     std::vector<uint64_t> pos;
     if (pattern.empty() || pattern.size() > text.size()) return pos;
@@ -98,9 +95,6 @@ std::vector<uint64_t> naive_locate(const std::string& text, const std::string& p
     return pos;
 }
 
-// Stress test: compare the r-index count against the naive ground truth on
-// many random patterns (substrings that exist, plus random ones that usually
-// do not). This is both our correctness gate and a nice demo of trust.
 int cmd_verify(const std::string& path) {
     std::string text = read_file(path);
     ri::RIndex idx = ri::RIndex::build(text);
@@ -122,7 +116,6 @@ int cmd_verify(const std::string& path) {
         }
     };
 
-    // Patterns that exist: random substrings of the text.
     std::uniform_int_distribution<size_t> len_dist(1, 20);
     if (!text.empty()) {
         for (int t = 0; t < trials; ++t) {
@@ -131,7 +124,6 @@ int cmd_verify(const std::string& path) {
             check(text.substr(start_dist(rng), len));
         }
     }
-    // Patterns that usually do not exist: random ACGT strings.
     const std::string alpha = "ACGT";
     std::uniform_int_distribution<size_t> ch(0, alpha.size() - 1);
     for (int t = 0; t < trials; ++t) {
@@ -199,8 +191,6 @@ int cmd_verify_locate(const std::string& path) {
     return fails == 0 ? 0 : 1;
 }
 
-// Correctness gate for the compressed suffix tree: its count and locate must
-// agree with the naive ground truth, exactly like the r-index does.
 int cmd_verify_st(const std::string& path) {
     std::string text = read_file(path);
     ri::SuffixTree st = ri::SuffixTree::build(text);
@@ -248,9 +238,6 @@ int cmd_verify_st(const std::string& path) {
     return fails == 0 ? 0 : 1;
 }
 
-// Benchmark: build the index once, then time count and locate over many
-// random queries. Emits a machine-readable CSV row (prefix "CSV:") plus a
-// human-readable block. Build time and query time are reported separately.
 int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     using clock = std::chrono::steady_clock;
     auto now = [] { return clock::now(); };
@@ -273,7 +260,6 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     auto st1 = now();
     double cst_build_ms = ms(st1 - st0);
 
-    // Prepare query patterns: random substrings of the text (exist in it).
     std::mt19937_64 rng(2024);
     pat_len = std::min(pat_len, text.size());
     std::vector<std::string> pats;
@@ -284,14 +270,12 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
             pats.push_back(text.substr(start_dist(rng), pat_len));
     }
 
-    // Time count.
     uint64_t sink = 0;
     auto c0 = now();
     for (auto& p : pats) sink += idx.count(p);
     auto c1 = now();
     double count_us = pats.empty() ? 0 : us(c1 - c0) / pats.size();
 
-    // Time locate.
     uint64_t total_occ = 0;
     auto l0 = now();
     for (auto& p : pats) total_occ += idx.locate(p).size();
@@ -299,7 +283,6 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     double locate_us = pats.empty() ? 0 : us(l1 - l0) / pats.size();
     double avg_occ = pats.empty() ? 0 : static_cast<double>(total_occ) / pats.size();
 
-    // Time the compressed suffix tree on the same queries.
     uint64_t sink_cst = 0;
     auto cc0 = now();
     for (auto& p : pats) sink_cst += st.count(p);
@@ -333,20 +316,17 @@ int cmd_bench(const std::string& path, size_t pat_len, int num_queries) {
     std::cout << "CST bytes  : " << cst_bytes << "  ("
               << static_cast<double>(cst_bytes) / rl_bytes << "x the r-index)"
               << std::setprecision(3) << "\n";
-    // CSV: n,r,build_ms,count_us,locate_us,avg_occ,sa_bytes,rlbwt_bytes,
-    //      cst_bytes,cst_build_ms,cst_count_us,cst_locate_us
+    // CSV columns: n,r,build_ms,count_us,locate_us,avg_occ,sa_bytes,rlbwt_bytes,
+    //              cst_bytes,cst_build_ms,cst_count_us,cst_locate_us
     std::cout << std::setprecision(4);
     std::cout << "CSV:" << n << "," << r << "," << build_ms << "," << count_us
               << "," << locate_us << "," << avg_occ << "," << sa_bytes << ","
               << rl_bytes << "," << cst_bytes << "," << cst_build_ms << ","
               << cst_count_us << "," << cst_locate_us << "\n";
-    // Print a checksum so the optimizer cannot dead-code-eliminate the timed
-    // loops (their results must be observable).
     std::cerr << "# chk=" << (sink ^ total_occ ^ sink_cst ^ cst_occ) << "\n";
     return 0;
 }
 
-// Machine-readable trace of a query, consumed by the live demo (Streamlit).
 int cmd_trace(const std::string& path, const std::string& pattern) {
     std::string text = read_file(path);
     ri::RIndex idx = ri::RIndex::build(text);
@@ -356,7 +336,6 @@ int cmd_trace(const std::string& path, const std::string& pattern) {
     auto steps = idx.count_trace(pattern);
     for (size_t k = 0; k < steps.size(); ++k) {
         const auto& s = steps[k];
-        // step index, character, sp, ep, empty flag
         std::cout << "STEP " << k << " " << static_cast<char>(s.c) << " "
                   << s.sp << " " << s.ep << " " << (s.empty ? 1 : 0) << "\n";
     }
@@ -369,10 +348,6 @@ int cmd_trace(const std::string& path, const std::string& pattern) {
     return 0;
 }
 
-// --- Classic suffix-array baseline (the structure we compare against) -------
-// The suffix array is sorted, so count is two binary searches over the m-length
-// prefix, and locate is just the matching range. It answers fast but stores n
-// integers (8 bytes each), which is the whole point of the comparison.
 uint64_t sa_lower(const std::string& text, const std::vector<uint64_t>& sa,
                   const std::string& pat) {
     uint64_t lo = 0, hi = sa.size();
@@ -394,24 +369,8 @@ uint64_t sa_upper(const std::string& text, const std::vector<uint64_t>& sa,
     return lo;
 }
 
-// --- Approximate (k-mismatch, Hamming) search over the r-index ---------------
-// Original contribution: pigeonhole seeding + verification layered on the
-// r-index's exact locate.
-//
-//   Split the pattern P into k+1 disjoint contiguous seeds. Any occurrence of P
-//   with at most k mismatches must leave at least one seed matching EXACTLY (k
-//   mismatches can corrupt at most k of the k+1 seeds -- the pigeonhole). So we
-//   locate each seed with the r-index (its cheap, O(r)-space operation), turn
-//   every seed hit into a candidate full-pattern window, and verify that window
-//   against the text in O(m). This answers the real biological question the
-//   exact index cannot: does a primer/probe still bind across the collection
-//   when the binding site has mutated?
 struct ApproxHit { uint64_t pos; int mm; };
 
-// Accepted window starts (0-indexed into the text) with their mismatch count,
-// deduplicated to the minimum mismatch per start. `truncated` is set when the
-// candidate budget is hit (a low-complexity seed exploded). r-index only: this
-// is the structure's own contribution, not a cross-structure comparison.
 std::vector<ApproxHit> approx_search(const ri::RIndex& idx,
                                      const std::string& text,
                                      const std::string& P, int k,
@@ -419,15 +378,13 @@ std::vector<ApproxHit> approx_search(const ri::RIndex& idx,
     truncated = false;
     const uint64_t m = P.size();
     const uint64_t tn = text.size();
-    // Need k+1 non-empty seeds; a pattern shorter than that cannot be split.
     if (m == 0 || static_cast<uint64_t>(k) + 1 > m) return {};
 
-    std::unordered_map<uint64_t, int> best;  // window start -> min mismatches
-    const uint64_t CAND_CAP = 3'000'000;     // guard against low-complexity blowups
+    std::unordered_map<uint64_t, int> best;
+    const uint64_t CAND_CAP = 3'000'000;
     uint64_t candidates = 0;
 
     for (int i = 0; i <= k && !truncated; ++i) {
-        // Seed i spans [o, oe) inside the pattern (near-equal-length pieces).
         const uint64_t o  = static_cast<uint64_t>(i) * m / (k + 1);
         const uint64_t oe = static_cast<uint64_t>(i + 1) * m / (k + 1);
         if (oe <= o) continue;
@@ -435,11 +392,11 @@ std::vector<ApproxHit> approx_search(const ri::RIndex& idx,
 
         for (uint64_t s : idx.locate(seed)) {
             if (++candidates > CAND_CAP) { truncated = true; break; }
-            if (s < o) continue;                 // window would start before text[0]
+            if (s < o) continue;
             const uint64_t start = s - o;
-            if (start + m > tn) continue;        // window runs past the text end
+            if (start + m > tn) continue;
             auto it = best.find(start);
-            if (it != best.end() && it->second == 0) continue;  // already perfect
+            if (it != best.end() && it->second == 0) continue;
 
             int mm = 0;
             bool ok = true;
@@ -462,10 +419,6 @@ std::vector<ApproxHit> approx_search(const ri::RIndex& idx,
     return out;
 }
 
-// Correctness gate for approximate search: the pigeonhole result must equal a
-// naive O(n*m) Hamming scan -- same accepted window starts, same minimum
-// mismatch at each. This validates the project's original contribution the same
-// way `verify` validates count and `verify-locate` validates locate.
 int cmd_verify_approx(const std::string& path) {
     std::string text = read_file(path);
     ri::RIndex idx = ri::RIndex::build(text);
@@ -493,7 +446,7 @@ int cmd_verify_approx(const std::string& path) {
     auto check = [&](const std::string& pat, int k) {
         bool trunc = false;
         auto got = approx_search(idx, text, pat, k, trunc);
-        if (trunc) return;  // candidate cap hit: not a correctness case, skip
+        if (trunc) return;
         auto exp = naive(pat, k);
         std::unordered_map<uint64_t, int> gm;
         for (const auto& h : got) gm[h.pos] = h.mm;
@@ -528,9 +481,6 @@ int cmd_verify_approx(const std::string& path) {
     return fails == 0 ? 0 : 1;
 }
 
-// Persistent query server for the live demo. Builds the r-index and the suffix
-// array ONCE, then answers patterns read line by line from stdin, so changing
-// the query does not rebuild anything. Each response ends with a line "END".
 int cmd_serve(const std::string& path) {
     using clock = std::chrono::steady_clock;
     auto us = [](auto d) {
@@ -542,7 +492,6 @@ int cmd_serve(const std::string& path) {
 
     std::string text = read_file(path);
 
-    // Build each structure independently so their build times are comparable.
     auto rb0 = clock::now();
     ri::RIndex idx = ri::RIndex::build(text);
     double ri_build_ms = ms(clock::now() - rb0);
@@ -556,8 +505,6 @@ int cmd_serve(const std::string& path) {
     ri::SuffixTree st = ri::SuffixTree::build(text);
     double cst_build_ms = ms(clock::now() - cb0);
 
-    // Extract a plain suffix array (the n*8-byte layout we report) for the
-    // classic baseline queries.
     std::vector<uint64_t> sa(sa_csa.size());
     for (uint64_t i = 0; i < sa_csa.size(); ++i) sa[i] = sa_csa[i];
 
@@ -578,9 +525,6 @@ int cmd_serve(const std::string& path) {
     while (std::getline(std::cin, pat)) {
         if (pat == "__QUIT__") break;
 
-        // TRACE <pattern>: backward-search steps over the LIVE index (no rebuild),
-        // so the animation runs on the real corpus. Each STEP is the interval
-        // [sp, ep] after reading one more character right to left.
         if (pat.rfind("TRACE ", 0) == 0) {
             const std::string pp = pat.substr(6);
             auto steps = idx.count_trace(pp);
@@ -593,8 +537,6 @@ int cmd_serve(const std::string& path) {
             continue;
         }
 
-        // APPROX <k> <pattern>: k-mismatch search (our contribution). Returns
-        // accepted window starts with their mismatch count, plus a timing.
         if (pat.rfind("APPROX ", 0) == 0) {
             std::istringstream iss(pat.substr(7));
             int kk = -1;
@@ -627,17 +569,14 @@ int cmd_serve(const std::string& path) {
         std::vector<uint64_t> occ;
 
         if (!pat.empty()) {
-            // A compiler barrier so the optimizer cannot hoist the repeated
-            // (pure) query out of the timing loop and report a fake 0.
+            // barrier: stop the optimizer hoisting the pure query out of the timing loop
             auto barrier = [](uint64_t v) { asm volatile("" : : "r"(v) : "memory"); };
 
             const int REP = 200;
-            // r-index count
             uint64_t sink = 0;
             auto a0 = clock::now();
             for (int i = 0; i < REP; ++i) { sink += idx.count(pat); barrier(sink); }
             ri_count_us = us(clock::now() - a0) / REP;
-            // suffix-array count (two binary searches)
             uint64_t sink2 = 0;
             auto b0 = clock::now();
             for (int i = 0; i < REP; ++i) {
@@ -645,7 +584,6 @@ int cmd_serve(const std::string& path) {
                 barrier(sink2);
             }
             sa_count_us = us(clock::now() - b0) / REP;
-            // compressed-suffix-tree count (backward search over its CSA)
             uint64_t sink3 = 0;
             auto e0 = clock::now();
             for (int i = 0; i < REP; ++i) { sink3 += st.count(pat); barrier(sink3); }
@@ -655,17 +593,14 @@ int cmd_serve(const std::string& path) {
             total = hi - lo;
 
             const int LREP = 20;
-            // r-index locate
             auto c0 = clock::now();
             for (int i = 0; i < LREP; ++i) occ = idx.locate(pat);
             ri_locate_us = us(clock::now() - c0) / LREP;
-            // suffix-array locate (copy the matching range)
             std::vector<uint64_t> occ_sa;
             auto d0 = clock::now();
             for (int i = 0; i < LREP; ++i)
                 occ_sa.assign(sa.begin() + lo, sa.begin() + hi);
             sa_locate_us = us(clock::now() - d0) / LREP;
-            // compressed-suffix-tree locate
             std::vector<uint64_t> occ_cst;
             auto f0 = clock::now();
             for (int i = 0; i < LREP; ++i) occ_cst = st.locate(pat);
@@ -683,7 +618,7 @@ int cmd_serve(const std::string& path) {
         std::cout << "SA_LOCATE_US " << sa_locate_us << "\n";
         std::cout << "CST_COUNT_US " << cst_count_us << "\n";
         std::cout << "CST_LOCATE_US " << cst_locate_us << "\n";
-        const uint64_t CAP = 200000;  // enough for a histogram; avoids huge prints
+        const uint64_t CAP = 200000;
         uint64_t shown = std::min<uint64_t>(occ.size(), CAP);
         std::cout << "OCC";
         for (uint64_t i = 0; i < shown; ++i) std::cout << " " << occ[i];

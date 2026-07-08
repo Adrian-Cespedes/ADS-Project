@@ -51,7 +51,6 @@ def _shutdown():
         _server.close()
 
 
-# -- API ---------------------------------------------------------------------
 class PatternIn(BaseModel):
     pattern: str
 
@@ -107,7 +106,6 @@ def api_approx(inp: ApproxIn):
     return get_server().approx(_validate(inp.pattern), k)
 
 
-# -- static frontend ---------------------------------------------------------
 @app.get("/")
 def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
