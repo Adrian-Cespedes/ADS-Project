@@ -3,8 +3,7 @@
 
 FASTA stores each record as a '>' header line followed by wrapped sequence
 lines. The r-index CLI reads raw bytes, so we drop the headers and newlines and
-concatenate every sequence into one stream. Concatenating many near-identical
-genomes is exactly the repetitive input where the r-index shines (r << n).
+concatenate every sequence into one stream.
 
 We also write a `<out>.bounds` sidecar (one line `offset\tname` per genome, name
 taken from the FASTA header) so the demo can map any occurrence position back to

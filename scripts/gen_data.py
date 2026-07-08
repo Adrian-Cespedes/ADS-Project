@@ -1,15 +1,10 @@
 #!/usr/bin/env python
-"""Generate a highly repetitive text corpus for r-index experiments.
+"""Generate a repetitive text corpus for r-index experiments.
 
-Produces `copies` near-identical versions of a random base text, mutating a
-small fraction of characters in each copy. This mimics the real use case
-(many versions of a document, or near-identical genomes) where the BWT has
-few runs, so r << n.
-
-Copies are separated by a `$` byte (outside the ACGT alphabet) so a pattern
-cannot match across a genome boundary. Alongside the corpus we write a
-`<out>.bounds` sidecar (one line `offset\tname` per genome) so the demo can map
-any occurrence position back to the genome it belongs to.
+Writes `copies` near-identical mutated versions of a random base text, so the
+BWT has few runs (r << n). Copies are '$'-separated (a byte outside the ACGT
+alphabet) so a pattern can't match across a boundary; a <out>.bounds sidecar
+maps each offset to a genome name.
 
 Usage:
     gen_data.py <out_file> [base_len] [copies] [mutation_rate]

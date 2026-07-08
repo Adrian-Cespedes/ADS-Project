@@ -1,19 +1,11 @@
 #!/usr/bin/env python
-"""Build the bundled, zero-setup demo pangenome.
+"""Build the bundled demo pangenome (no network fetch needed).
 
-This is a SYNTHETIC stand-in for a real collection of near-identical genomes,
-used so the app runs and every marker lights up without a network fetch. The
-"real numbers" in the report come from fetched SARS-CoV-2 genomes (see
-scripts/setup_demo.sh). We build it here on purpose because:
-
-  * it reproduces the repetitive structure the r-index needs (r << n);
-  * the real markers in data/markers.json are planted at fixed loci, so exact
-    search finds them;
-  * a few copies get an extra point mutation inside a marker, so exact search
-    MISSES them while k=1 recovers them -- which is exactly the k-mismatch
-    conservation story the demo is built to show.
-
-Copies are '$'-separated and a <out>.bounds sidecar records each genome offset.
+A synthetic collection of near-identical genomes, with the markers from
+data/markers.json planted at fixed loci so exact search finds them. A few copies
+carry a point mutation inside a marker, so exact search misses them while k=1
+recovers them. Copies are '$'-separated; a <out>.bounds sidecar records each
+genome offset. Real numbers come from fetched genomes instead (setup_demo.sh).
 
 Usage:
     gen_demo_corpus.py [out_file] [base_len] [copies] [mutation_rate]
@@ -42,13 +34,13 @@ def main() -> None:
     rng = random.Random(7)
     base = [rng.choice(ALPHABET) for _ in range(base_len)]
 
-    # Plant markers at spread-out, non-overlapping loci. The TRS core is short
-    # and recurs biologically, so plant it several times.
+    # Plant markers at spread-out, non-overlapping loci. The short TRS core
+    # recurs, so plant it a few times.
     markers = load_markers()
     plant = []
     for seq in markers:
         plant.append(seq)
-    plant += ["ACGAAC"] * 5  # extra TRS-core copies, as in a real genome
+    plant += ["ACGAAC"] * 5  # extra TRS-core copies
 
     loci = []
     cursor = 60
@@ -74,8 +66,7 @@ def main() -> None:
             for i in range(base_len):
                 if rng.random() < mutation_rate:
                     copy[i] = rng.choice(ALPHABET)
-            # Occasionally knock a single base inside a planted marker: exact
-            # search will miss these copies, k=1 will recover them.
+            # knock a base inside a marker so exact search misses these copies
             for a, b in marker_spans:
                 if rng.random() < 0.06:
                     j = rng.randrange(a, b)
